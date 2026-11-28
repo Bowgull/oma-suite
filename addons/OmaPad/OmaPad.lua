@@ -541,7 +541,7 @@ local function newFace(round)
   if f.band.SetRotation then pcall(f.band.SetRotation, f.band, math.rad(-18)) end
   -- the animations (numbers from the sheet's CSS; cubic-bezier(.32,.72,0,1) = OUT)
   f.aOld = group(f.old, 0); fade(f.aOld, 1, 0, 140, 1, 'IN'); grow(f.aOld, 1, 0.8, 140, 1, 'IN')
-  f.aPop = group(f.icon, 1); fade(f.aPop, 0, 1, 200, 1, 'OUT'); grow(f.aPop, 0.6, 1.1, 260, 1, 'OUT'); grow(f.aPop, 1.1, 1, 160, 2, 'IN_OUT')
+  f.aPop = group(f.icon, 1); fade(f.aPop, 0, 1, 200, 1, 'OUT'); grow(f.aPop, 0.92, 1.04, 200, 1, 'OUT'); grow(f.aPop, 1.04, 1, 160, 2, 'IN_OUT')
   f.aRing = group(f.ring, 0); fade(f.aRing, 0.95, 0, 600, 1, 'OUT'); grow(f.aRing, 0.9, 1.5, 600, 1, 'OUT')
   f.aHaloLong = group(f.halo, 0)                           -- breathes twice (2.8 s each) and stops
   for i = 0, 1 do fade(f.aHaloLong, 0, 1, 1400, i * 2 + 1, 'IN_OUT'); fade(f.aHaloLong, 1, 0, 1400, i * 2 + 2, 'IN_OUT') end
@@ -553,6 +553,17 @@ local function newFace(round)
   f.aBand = group(f.band, 0); f.bandMove = anim(f.aBand, 'Translation', 1, 520, 'OUT')
   f.aGlow = group(f.glow, 0); fade(f.aGlow, 0, 1, 315, 1, 'IN_OUT'); fade(f.aGlow, 1, 0, 585, 2, 'IN_OUT')
   f.aIn = f:CreateAnimationGroup(); fade(f.aIn, 0, 1, 220, 1, 'OUT')
+  -- the flyer (2026-11-28, Joshua: "see the spell close to where the pad is ... slide nicely, jump nicely into the slot,
+  -- then the next spell, smooth, slow"): its own frame, moved every frame by OnUpdate (exact, smooth, no snapping)
+  local fl = CreateFrame('Frame', nil, UIParent); fl:SetFrameStrata('DIALOG'); fl:EnableMouse(false); fl:Hide()
+  fl.icon = fl:CreateTexture(nil, 'ARTWORK'); fl.icon:SetAllPoints(fl)
+  fl.shadow = fl:CreateTexture(nil, 'BACKGROUND'); setTex(fl.shadow, TEX.glow); fl.shadow:SetVertexColor(0, 0, 0); fl.shadow:SetAlpha(0)
+  fl.halo = fl:CreateTexture(nil, 'BACKGROUND', nil, 1); setTex(fl.halo, TEX.glow); fl.halo:SetBlendMode('ADD'); fl.halo:SetVertexColor(unpack(GOLD))
+  for _, t in ipairs({ fl.icon, fl.halo, fl.shadow }) do if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end end
+  if round and fl.CreateMaskTexture then
+    pcall(function() local m = fl:CreateMaskTexture(); m:SetTexture(ROUND_MASK, 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m:SetAllPoints(fl); fl.icon:AddMaskTexture(m) end)
+  end
+  f.fly = fl
   return f
 end
 -- 2026-11-28 (Joshua: "Use math to align correctly"): the game draws the pad bar ~1.3x larger than the positions it
@@ -731,14 +742,61 @@ local function faceFor(slot)
   if not f:IsShown() then placeFace(f, p); f.back:SetAlpha(0); f:SetAlpha(1); f:Show() end
   return f
 end
+-- a new spell: it appears a little above its own button (fades in, settles to full size), rests a beat so it can be
+-- seen, glides down on a gentle arc (ease in-out, slow), lands with a small squash-free hop, and the button takes it:
+-- the old face drops away, the icon settles, the gold ring and sparks. Times in ms from the step's start.
+local FLY = { appear = 320, rest = 260, glide = 900, rise = 0.55, start = 2.1, hop = 0.12, scale0 = 1.18 }
+local function ease(t) return t < 0.5 and 4 * t * t * t or 1 - (-2 * t + 2) ^ 3 / 2 end      -- cubic in-out
+local function easeOut(t) return 1 - (1 - t) ^ 3 end
 function Draw.pop(slot, alone, at)
   local f = faceFor(slot); if not f then return end
-  f.icon:SetTexture((GetActionTexture and GetActionTexture(slot)) or 'Interface\\Icons\\INV_Misc_QuestionMark')
-  f.icon:SetAlpha(0); f.old:SetAlpha(1); f.aOld:Play()                       -- 0: the old face drops away
-  at(120, function() f.aPop:Play() end)                                     -- 120: the icon springs in
-  at(160, function() f.aRing:Play() end)                                    -- 160: the gold ring
-  at(220, function() for _, s in ipairs(f.sparks) do s.g:Play() end end)    -- 220: the sparks
-  if alone then at(600, function() f.aHaloLong:Play() end) else at(300, function() f.aHaloShort:Play() end) end
+  local _, _, b = layerOf(slot); local p = R.at[b]
+  local tex = (GetActionTexture and GetActionTexture(slot)) or 'Interface\\Icons\\INV_Misc_QuestionMark'
+  f.icon:SetTexture(tex); f.icon:SetAlpha(0); f.old:SetAlpha(1)
+  local fl = f.fly; local btn = p and p.frame; local size = (p and (p.rsize or p.size)) or 40
+  local function land()
+    f.aOld:Play()                                                             -- the old face drops away
+    f.aPop:Play(); f.aRing:Play()                                             -- the icon settles, the gold ring
+    at(60, function() for _, sp in ipairs(f.sparks) do sp.g:Play() end end)   -- the sparks
+    if alone then at(500, function() f.aHaloLong:Play() end) else at(200, function() f.aHaloShort:Play() end) end
+  end
+  if not btn then land(); return end
+  fl:SetParent(btn:GetParent()); fl:SetFrameStrata('DIALOG'); fl:SetFrameLevel((btn:GetFrameLevel() or 1) + 30)
+  fl.icon:SetTexture(tex); fl.halo:SetSize(size * 1.9, size * 1.9); fl.halo:ClearAllPoints(); fl.halo:SetPoint('CENTER', fl)
+  fl.shadow:ClearAllPoints(); fl.shadow:SetPoint('CENTER', btn, 'CENTER', 0, -size * 0.1)
+  local total = FLY.appear + FLY.rest + FLY.glide
+  local t0 = GetTime and GetTime() or 0
+  local landed = false
+  local function frameAt(ms)
+    local y, sc, a, halo, sh = size * FLY.start, FLY.scale0, 1, 0.55, 0
+    if ms < FLY.appear then
+      local k = easeOut(ms / FLY.appear); a = k; sc = 0.8 + (FLY.scale0 - 0.8) * k; halo = 0.55 * k
+    elseif ms < FLY.appear + FLY.rest then
+      halo = 0.55
+    else
+      local k = math.min(1, (ms - FLY.appear - FLY.rest) / FLY.glide); local e = ease(k)
+      -- the arc: a small lift first, then down into the slot
+      y = size * FLY.start * (1 - e) + size * FLY.rise * math.sin(math.pi * math.min(1, k * 1.15)) * (1 - k)
+      sc = FLY.scale0 + (1 - FLY.scale0) * e; halo = 0.55 * (1 - e); sh = 0.45 * e
+    end
+    return y, sc, a, halo, sh
+  end
+  fl:SetScript('OnUpdate', function(self)
+    local ms = ((GetTime and GetTime() or 0) - t0) * 1000
+    if ms >= total then
+      if not landed then landed = true; land() end
+      -- the hop: a little bounce in the slot as it lands, 220 ms
+      local k = (ms - total) / 220
+      if k >= 1 then self:SetScript('OnUpdate', nil); self:Hide(); fl.shadow:SetAlpha(0); return end
+      local h = size * FLY.hop * math.sin(math.pi * k) * (1 - k)
+      self:ClearAllPoints(); self:SetPoint('CENTER', btn, 'CENTER', 0, h); self:SetSize(size, size); self:SetAlpha(1 - k)
+      return
+    end
+    local y, sc, a, halo, sh = frameAt(ms)
+    self:ClearAllPoints(); self:SetPoint('CENTER', btn, 'CENTER', 0, y); self:SetSize(size * sc, size * sc); self:SetAlpha(a)
+    self.halo:SetAlpha(halo); fl.shadow:SetSize(size * (1.6 - 0.4 * sh), size * 0.5); fl.shadow:SetAlpha(sh)
+  end)
+  fl:SetAlpha(0); fl:Show()
 end
 function Draw.glint(slot)
   local f = faceFor(slot); if not f then return end
@@ -749,6 +807,7 @@ function Draw.clear()
   for _, f in pairs(R.faces) do
     for _, g in ipairs({ f.aOld, f.aPop, f.aRing, f.aHaloLong, f.aHaloShort, f.aBand, f.aGlow, f.aIn }) do g:Stop() end
     for _, s in ipairs(f.sparks) do s.g:Stop(); s.t:SetAlpha(0) end
+    if f.fly then f.fly:SetScript('OnUpdate', nil); f.fly:Hide(); f.fly.shadow:SetAlpha(0) end
     for _, t in ipairs({ f.back, f.old, f.icon, f.ring, f.halo, f.glow, f.band }) do t:SetAlpha(0) end
     f:Hide()
   end
@@ -788,7 +847,7 @@ function Land.run(items)
     at(t, function() draw('dots', #steps, i) end)
     if s.kind == 'new' then
       at(t, function() pending[s.slot] = nil; Land.log[#Land.log + 1] = 'new:' .. s.slot; if not rang then rang = true; chime() end; draw('pop', s.slot, alone, at) end)
-      t = t + (alone and 6200 or 1200)
+      t = t + (alone and 6200 or 2200)                       -- the glide (1.5 s) + the landing, then the next
     else
       for j, slot in ipairs(s.slots) do
         at(t + (j - 1) * 80, function() Land.log[#Land.log + 1] = 'up:' .. slot; draw('glint', slot) end)
