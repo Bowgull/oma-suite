@@ -127,9 +127,9 @@ tests['name: the plaque fits the name; a short name gets a short plaque, the lon
   world(); fire('PLAYER_LOGIN')
   near(OmaMap.nameSize, OmaMap.snap(38 * S), 'design size, on whole pixels'); local p = OmaMap.onePixel(); near(OmaMap.nameSize / p, math.floor(OmaMap.nameSize / p + 0.5), 'a whole number of pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
   local function plaqueW() return OmaMap.pw end
-  local ruins = plaqueW(); ok(ruins >= 316 and ruins < 568, 'between the limits: ' .. ruins)
+  local ruins = plaqueW(); ok(ruins >= 252 and ruins < 568, 'between the limits: ' .. ruins)
   W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
-  eq(OmaMap.name.text, 'Brill'); near(plaqueW(), 248 + 2 * 34, 'Brill: the base is the housing plus a step each side'); ok(plaqueW() <= ruins, 'never wider than a longer name')
+  eq(OmaMap.name.text, 'Brill'); near(plaqueW(), 248 + 4, 'Brill: flush with the housing (a name narrower than the clock)'); eq(OmaMap.steps[1].alpha, 0, 'no steps when flush'); ok(plaqueW() <= ruins, 'never wider than a longer name')
   W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
   ok(OmaMap.name:GetStringWidth() <= (568 - 40 + 6) * S + 0.01, 'fits its plaque'); ok(OmaMap.nameSize >= 38 * S * 0.77, 'never below ~80 %'); ok(plaqueW() <= 568, 'never wider than the rail allows')
   _G.TEST_WIDE = true; W.zone = 'Shrine of the Dormant Flame'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; _G.TEST_WIDE = nil
@@ -177,11 +177,18 @@ end
 tests['one unit: the step pieces ride the housing corners, and the base widens with the clock'] = function()
   world(); W.now = { hour = 9, min = 59 }; W.zone = 'Brill'; fire('PLAYER_LOGIN')
   local l = OmaMap.steps[1].pts[1]; near(l[4], (278 - 248 / 2 - 26) * S, 'left piece at the 3-card corner')
-  near(OmaMap.pw, 316, 'base = housing + 2 steps')
+  near(OmaMap.pw, 252, 'base flush with the 3-card housing for Brill')
   W.now = { hour = 10, min = 0 }; W.tick(); for _ = 1, 12 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end
   l = OmaMap.steps[1].pts[1]; near(l[4], (278 - 304 / 2 - 26) * S, 'left piece moved out with 4 cards')
   local r = OmaMap.steps[2].pts[1]; near(r[4], (278 + 304 / 2 - 18) * S, 'right piece too')
-  near(OmaMap.pw, 304 + 68, 'base widened with the clock')
+  near(OmaMap.pw, 304 + 4, 'base widened with the clock')
+end
+tests['0.7.1: the base hugs the name; the steps show as far as it reaches past the housing'] = function()
+  world(); W.now = { hour = 5, min = 30 }; W.zone = 'Tirisfal Glades'; fire('PLAYER_LOGIN')
+  local w = OmaMap.pw; ok(w > 252 and w < 316, 'Tirisfal Glades between flush and a full step: ' .. w)
+  local a = OmaMap.steps[1].alpha; ok(a > 0 and a < 1, 'steps part way: ' .. tostring(a))
+  W.zone = 'Ruins of Lordaeron'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  eq(OmaMap.steps[1].alpha, 1, 'a long name: full steps')
 end
 tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
   world()

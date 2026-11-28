@@ -140,9 +140,10 @@ function M.layoutClock()
   slices(housing, HOUS.tw, HOUS.th, 0, 0, HOUS.w, HOUS.h, HOUS.left, HOUS.right, HOUS.w / 2 - 2, CLOCK.x - hw / 2, HOUS.y, hw)
   -- the step pieces ride the housing's outer corners, so its sides always curve into the base's top
   local ho = M.housingWidth()
+  M.stepAlpha()
   at(steps[1], CLOCK.x - ho / 2 + STEPS.lx, CLOCK.hb + STEPS.ly, STEPS.w, STEPS.h)
   at(steps[2], CLOCK.x + ho / 2 + STEPS.rx, CLOCK.hb + STEPS.ry, STEPS.w, STEPS.h)
-  -- the base is always at least a step wider than the housing; while the clock grows or shrinks it follows
+  -- the base hugs the name and is never narrower than the housing; while the clock grows or shrinks it follows
   if M.motion and M.motion.phase == 'still' and scale > 0 then local w = M.wantWidth(); if math.abs(w - M.pw) > 0.01 then M.pw = w; M.layoutPlaque() end end
   local w = CLOCK.w3 + (CLOCK.w4 - CLOCK.w3) * g
   local full = w + 10
@@ -163,8 +164,17 @@ end
 -- ---- the plaque: its width follows the name
 M.pw = PLQ.wmin
 function M.housingWidth() return CLOCK.hw3 + (CLOCK.hw4 - CLOCK.hw3) * (M.grow or 0) end
+-- 0.7.1 (Joshua 2026-11-28, sheet 52 approved): the base hugs the name again (the zone-name study: text + 20 a side),
+-- never narrower than the housing above it. The step pieces show only as far as the base reaches past the housing:
+-- full at a whole step, gone when the base is flush (short names), so the unit reads as one carved block either way.
+function M.stepAlpha()
+  local lip = (M.pw - M.housingWidth()) / 2
+  local a = math.max(0, math.min(1, (lip - 6) / (PLQ.step - 6)))
+  steps[1]:SetAlpha(a); steps[2]:SetAlpha(a)
+end
 function M.layoutPlaque()
   if scale == 0 then return end
+  M.stepAlpha()
   slices(plaque, PLQ.tw, PLQ.th, 0, 0, PLQ.w, PLQ.h, PLQ.left, PLQ.right, PLQ.mid, CLOCK.x - M.pw / 2 - PLQ.inset, PLQ.y, M.pw + PLQ.inset + PLQ.extra)
 end
 
@@ -234,7 +244,7 @@ function M.setName(text)
 end
 function M.wantWidth()
   local w = (name:GetStringWidth() or 0) / math.max(scale, 0.0001) + 2 * PLQ.namepad
-  return math.min(PLQ.wmax, math.max(PLQ.wmin, M.housingWidth() + 2 * PLQ.step, w))
+  return math.min(PLQ.wmax, math.max(PLQ.wmin, M.housingWidth() + 4, w))
 end
 
 -- the five shading bands: each clips the same text to a fifth of the letters' height (cap top to baseline-ish)
