@@ -1,4 +1,5 @@
--- OmaMap 0.4 (DECISIONS 2026-11-28, "final spec" + "clock palette 1" + "compatibility choices").
+-- OmaMap 0.5 (DECISIONS 2026-11-28, "final spec" + "clock palette 1" + "compatibility choices"; 0.5: the rebalanced
+-- sizes, clock v2 and the new-buff tooltip spot, all approved 2026-11-28).
 -- Blizzard's achievement wood with silver edging (upscaled 4x, the grain put back), silver filigree on all four corners,
 -- a silver diamond N inlaid in the top rail, and the bottom rail's centre dropping into an apron that holds a flip clock
 -- behind glass (12-hour, no AM/PM, verdigris by day, amber by night) and the subzone inlaid in silver under it.
@@ -14,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.4.0' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.5.0' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -22,30 +23,39 @@ local function secret(v) return issecretvalue and issecretvalue(v) end
 local ART = 'Interface\\AddOns\\OmaMap\\art\\'
 local FRIZ = 'Fonts\\FRIZQT__.TTF'
 
--- ---- the art's own measurements (art/layout.json, from the mockup's export: 556 art pixels = the map's width)
+-- ---- the art's own measurements (art/layout.json, from export_game2.py). Units: 4K-art pixels, 556 = the map's width.
+-- The textures themselves are half that (1080p-native), so the game draws them about 1:1 on its 1080p screen.
 local MAPW = 556
-local BASE = { w = 731, h = 829, x = -77, y = -73, tex = 1024 }
-local CARD = { cw = 52, ch = 80, cx = 3, cy = 2, tw = 1024, th = 256, colonX = 572, colonW = 16, colonH = 40 }
-local WIN = { x = 154, y = 566, w = 248, h = 92, pad = 14, slots = { 14, 65, 116, 139, 190 } }
-local COVER = { w = 258, h = 102, tw = 512, th = 256, rowy = 128, x = 149, y = 561 }
-local NAME = { cy = 684, size = 32, maxw = 285 }
-local APRON_BOTTOM = 718
-M.layout = { base = BASE, win = WIN, cover = COVER, name = NAME, apronBottom = APRON_BOTTOM }
+local BASE = { x = -78, y = -74, w = 732, h = 860, tex = 1024 }
+local CELL = { w = 60, h = 90, cx = 2, cy = 2, colonX = 660, colonW = 20, tw = 1024, th = 256 }
+local WINT = { w = 310, h = 120, rowh = 128, tw = 512, th = 512, left = 90, right = 40, mid0 = 150, mid1 = 154 }
+local CLOCK = { w4 = 300, w3 = 238, h = 110, x = 278, y = 566, cw = 54, gap = 8, colon = 20, pad = 16 }
+local NAME = { cy = 708, size = 44, maxw = 393 }
+local APRON_BOTTOM = 748
+local WOOD_RIGHT = 602
+M.layout = { base = BASE, clock = CLOCK, name = NAME, apronBottom = APRON_BOTTOM }
 
 -- wood (+1) and everything in the apron (+2); Polestar's lines sit at +3, pins at +5 and up, so they all draw over us
 local wood = bare('Frame', Minimap); wood:EnableMouse(false); M.frame = wood
 local face = bare('Frame', Minimap); face:EnableMouse(false); M.face = face
 
-local base = wood:CreateTexture(nil, 'ARTWORK')
-base:SetTexture(ART .. 'base'); base:SetTexCoord(0, BASE.w / BASE.tex, 0, BASE.h / BASE.tex)
+-- still art keeps the game's pixel snapping (crisp); the moving clock pieces turn it off so they glide without
+-- jumping a pixel at a time (Blizzard's own rule: snapToPixelGrid false with bias 0 only on animated textures)
+local function tex(parent, layer, sub, file, moving)
+  local t = parent:CreateTexture(nil, layer, nil, sub); t:SetTexture(ART .. file)
+  if moving and t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end
+  return t
+end
+local base = tex(wood, 'ARTWORK', 0, 'base'); base:SetTexCoord(0, BASE.w / BASE.tex, 0, BASE.h / BASE.tex)
 M.base = base
 
--- the clock: four card slots and a colon, then the glass and bezel over them
+-- the clock window in three slices (left, stretching middle, right), back under the cards and front over them
+local back, front = {}, {}
+for i = 1, 3 do back[i] = tex(face, 'BACKGROUND', 0, 'window', true); front[i] = tex(face, 'OVERLAY', 1, 'window', true) end
 local cards = {}
-for i = 1, 4 do local t = face:CreateTexture(nil, 'ARTWORK'); t:SetTexture(ART .. 'cards'); cards[i] = t end
-local colon = face:CreateTexture(nil, 'ARTWORK'); colon:SetTexture(ART .. 'cards')
-local cover = face:CreateTexture(nil, 'OVERLAY', nil, 1); cover:SetTexture(ART .. 'cover')
-M.cards, M.colon, M.cover = cards, colon, cover
+for i = 1, 4 do cards[i] = tex(face, 'ARTWORK', 0, 'cards', true) end
+local colon = tex(face, 'ARTWORK', 0, 'cards', true)
+M.cards, M.colon, M.back, M.front = cards, colon, back, front
 
 -- the name, inlaid in silver: a faint warm lip below-right, the silver letters with their cut shadow above-left
 local lip = face:CreateFontString(nil, 'OVERLAY', nil, 2)
@@ -60,6 +70,63 @@ local function px(v) return v * scale end
 local function setFont(size)
   for _, fs in ipairs({ lip, name }) do if not fs:SetFont(FRIZ, size, '') then fs:SetFontObject('GameFontNormal') end end
 end
+local function at(t, x, y, w, h)
+  t:ClearAllPoints(); t:SetPoint('TOPLEFT', Minimap, 'TOPLEFT', px(x), -px(y)); t:SetSize(px(w), px(h))
+end
+
+-- ---- clock layout: the window's width w (between the 3- and 4-card widths) and where each card sits.
+-- grow = 0 shows 1-9 o'clock (three cards), 1 shows 10-12 (four); in between while it moves.
+M.grow = 0
+local function cardX(n)
+  local used = n * CLOCK.cw + n * CLOCK.gap + CLOCK.colon
+  local x0 = CLOCK.x - used / 2
+  local step = CLOCK.cw + CLOCK.gap
+  if n == 4 then return { x0, x0 + step, x0 + 2 * step, x0 + 2 * step + CLOCK.colon + CLOCK.gap, x0 + 3 * step + CLOCK.colon + CLOCK.gap } end
+  return { x0 - step, x0, x0 + step, x0 + step + CLOCK.colon + CLOCK.gap, x0 + 2 * step + CLOCK.colon + CLOCK.gap }
+end
+M.cardX = cardX
+function M.layoutClock()
+  if scale == 0 then return end
+  local g = M.grow
+  local w = CLOCK.w3 + (CLOCK.w4 - CLOCK.w3) * g
+  local wx = CLOCK.x - w / 2 - 5                          -- the window art carries 5 px of bezel on each side
+  local full = w + 10
+  local midw = full - WINT.left - WINT.right
+  local row = M.night and 2 or 1
+  for i, set in ipairs({ back, front }) do
+    local r = (i == 1) and 0 or row
+    local v0, v1 = r * WINT.rowh / WINT.th, (r * WINT.rowh + WINT.h) / WINT.th
+    set[1]:SetTexCoord(0, WINT.left / WINT.tw, v0, v1); at(set[1], wx, CLOCK.y - 5, WINT.left, WINT.h)
+    set[2]:SetTexCoord(WINT.mid0 / WINT.tw, WINT.mid1 / WINT.tw, v0, v1); at(set[2], wx + WINT.left, CLOCK.y - 5, midw, WINT.h)
+    set[3]:SetTexCoord((WINT.w - WINT.right) / WINT.tw, WINT.w / WINT.tw, v0, v1); at(set[3], wx + full - WINT.right, CLOCK.y - 5, WINT.right, WINT.h)
+  end
+  local a, b = cardX(3), cardX(4)
+  local xs = {}
+  for i = 1, 5 do xs[i] = a[i] + (b[i] - a[i]) * g end
+  local top = CLOCK.y + CLOCK.pad - CELL.cy
+  at(cards[1], xs[1] - CELL.cx, top, CELL.w, CELL.h); cards[1]:SetAlpha(g)
+  at(cards[2], xs[2] - CELL.cx, top, CELL.w, CELL.h)
+  at(colon, xs[3], top, CELL.colonW, CELL.h)
+  at(cards[3], xs[4] - CELL.cx, top, CELL.w, CELL.h)
+  at(cards[4], xs[5] - CELL.cx, top, CELL.w, CELL.h)
+end
+
+-- the window grows when the hour gets a second digit (arrives soft, 0.45 s ease-out) and shrinks back (0.3 s ease-in)
+local anim = { from = 0, to = 0, t = 1, dur = 0.45 }
+local function step(_, dt)
+  anim.t = math.min(1, anim.t + dt / anim.dur)
+  local k = anim.t
+  k = (anim.to > anim.from) and (1 - (1 - k) ^ 3) or (k ^ 3)
+  M.grow = anim.from + (anim.to - anim.from) * k
+  M.layoutClock()
+  if anim.t >= 1 then face:SetScript('OnUpdate', nil) end
+end
+function M.setGrow(target, instant)
+  if instant or scale == 0 then anim.t = 1; M.grow = target; face:SetScript('OnUpdate', nil); M.layoutClock(); return end
+  if math.abs(M.grow - target) < 0.001 then return end
+  anim.from, anim.to, anim.t, anim.dur = M.grow, target, 0, target > M.grow and 0.45 or 0.3
+  face:SetScript('OnUpdate', step)
+end
 
 function M.place()
   local w = Minimap:GetWidth()
@@ -68,15 +135,7 @@ function M.place()
   local lvl = Minimap:GetFrameLevel() or 3
   wood:ClearAllPoints(); wood:SetAllPoints(Minimap); wood:SetFrameLevel(lvl + 1)
   face:ClearAllPoints(); face:SetAllPoints(Minimap); face:SetFrameLevel(lvl + 2)
-  base:ClearAllPoints(); base:SetPoint('TOPLEFT', Minimap, 'TOPLEFT', px(BASE.x), -px(BASE.y)); base:SetSize(px(BASE.w), px(BASE.h))
-  for i, t in ipairs(cards) do
-    local slot = WIN.slots[i < 3 and i or i + 1]
-    t:ClearAllPoints(); t:SetPoint('TOPLEFT', Minimap, 'TOPLEFT', px(WIN.x + slot - CARD.cx), -px(WIN.y + WIN.pad - CARD.cy))
-    t:SetSize(px(CARD.cw), px(CARD.ch))
-  end
-  colon:ClearAllPoints(); colon:SetPoint('TOPLEFT', Minimap, 'TOPLEFT', px(WIN.x + WIN.slots[3]), -px(WIN.y + WIN.h / 2 - CARD.colonH / 2))
-  colon:SetSize(px(CARD.colonW), px(CARD.colonH))
-  cover:ClearAllPoints(); cover:SetPoint('TOPLEFT', Minimap, 'TOPLEFT', px(COVER.x), -px(COVER.y)); cover:SetSize(px(COVER.w), px(COVER.h))
+  at(base, BASE.x, BASE.y, BASE.w, BASE.h)
   name:ClearAllPoints(); name:SetPoint('CENTER', Minimap, 'TOPLEFT', px(MAPW / 2), -px(NAME.cy))
   lip:ClearAllPoints(); lip:SetPoint('CENTER', name, 'CENTER', 1, -1)
   M.clock(true); M.zoneText()
@@ -92,11 +151,29 @@ function M.publish()
   M.bottom = h - top * es + px(APRON_BOTTOM) * es
 end
 
+-- ---- the game's new-buff tooltip (it shows by itself for 4 s): always under the clock, right edges level with the
+-- wood (Joshua 2026-11-28: "The new buff tooltip area is perfect. I approve."). It used to hang off whichever buff was
+-- new, over the target frame.
+function M.buffTip(t)
+  if M.down or scale == 0 or not t then return end
+  pcall(function()
+    if t.SetAnchorType then t:SetAnchorType('ANCHOR_NONE') end
+    t:ClearAllPoints(); t:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', px(WOOD_RIGHT), -px(APRON_BOTTOM + 28))
+  end)
+end
+local function hookBuffTip()
+  local t = rawget(_G, 'BuffFrameTooltip')
+  if t and not M.tipHooked and hooksecurefunc then
+    M.tipHooked = true
+    hooksecurefunc(t, 'SetOwner', function(self) M.buffTip(self) end)
+  end
+end
+
 -- ---- clock: local time, 12-hour, no AM/PM, changes at once on the minute
 local BLANK = 10
 local function cardCoords(t, digit, night)
   local row = night and 1 or 0
-  t:SetTexCoord(digit * CARD.cw / CARD.tw, (digit + 1) * CARD.cw / CARD.tw, row * CARD.ch / CARD.th, (row + 1) * CARD.ch / CARD.th)
+  t:SetTexCoord(digit * CELL.w / CELL.tw, (digit + 1) * CELL.w / CELL.tw, row * CELL.h / CELL.th, (row + 1) * CELL.h / CELL.th)
 end
 function M.isNight()
   local ok, day = pcall(function() return C_DateAndTime and C_DateAndTime.IsDayTime and C_DateAndTime.IsDayTime() end)
@@ -113,13 +190,14 @@ function M.clock(force)
   local night = M.night
   local key = t.hour * 60 + t.min + (night and 10000 or 0)
   if key == shown and not force then return end
+  local first = shown == nil or force
   shown = key
   local d = { M.digits(t.hour, t.min) }
   for i = 1, 4 do cardCoords(cards[i], d[i], night) end
   local row = night and 1 or 0
-  colon:SetTexCoord(CARD.colonX / CARD.tw, (CARD.colonX + CARD.colonW) / CARD.tw, row * CARD.ch / CARD.th, (row * CARD.ch + CARD.colonH) / CARD.th)
-  cover:SetTexCoord(0, COVER.w / COVER.tw, row * COVER.rowy / COVER.th, (row * COVER.rowy + COVER.h) / COVER.th)
+  colon:SetTexCoord(CELL.colonX / CELL.tw, (CELL.colonX + CELL.colonW) / CELL.tw, row * CELL.h / CELL.th, (row + 1) * CELL.h / CELL.th)
   M.time = d
+  M.setGrow(d[1] == BLANK and 0 or 1, first)
 end
 function M.dayNight(isDay)
   if isDay == nil or secret(isDay) then M.night = M.isNight() else M.night = not isDay end
@@ -244,7 +322,7 @@ ev:SetScript('OnEvent', function(_, e, arg)
   if e == 'ADDON_LOADED' then if arg == 'Blizzard_TimeManager' then M.fadeAll() end; return end
   if e == 'UI_SCALE_CHANGED' or e == 'DISPLAY_SIZE_CHANGED' then M.place(); return end
   M.night = M.isNight()
-  M.place(); M.shape(); M.fadeAll(); M.refade(); M.zoneText(); M.sweep()
+  M.place(); M.shape(); M.fadeAll(); M.refade(); M.zoneText(); M.sweep(); hookBuffTip()
 end)
 if hooksecurefunc then
   if Minimap.HookScript then

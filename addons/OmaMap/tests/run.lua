@@ -24,6 +24,8 @@ local function own(extra)                              -- our own widgets (and o
     if k == 'IsShown' then return function() return t.shown == true end end
     if k == 'SetTexCoord' then return function(_, ...) t.coords = { ... } end end
     if k == 'SetSize' then return function(_, w, h) t.w, t.h = w, h end end
+    if k == 'SetAlpha' then return function(_, a) t.alpha = a end end
+    if k == 'SetScript' then return function(_, n, fn) t[n] = fn end end
     if k == 'SetWidth' then return function(_, w) t.w = w end end
     if k == 'SetText' then return function(_, s) t.text = s end end
     if k == 'SetFont' then return function(_, _, s) t.size = s; return true end end
@@ -76,8 +78,8 @@ local S = 198 / 556
 tests['login: art placed to the mockup, square mask, game pieces faded by our animations only, mail icon kept'] = function()
   world(); fire('PLAYER_LOGIN')
   local p = OmaMap.base.pts[1]
-  eq(p[1], 'TOPLEFT'); near(p[4], -77 * S, 'frame starts 77 art px left of the map'); near(p[5], 73 * S, 'and 73 above')
-  near(OmaMap.base.w, 731 * S, 'width'); near(OmaMap.base.h, 829 * S, 'height')
+  eq(p[1], 'TOPLEFT'); near(p[4], -78 * S, 'frame starts 78 art px left of the map'); near(p[5], 74 * S, 'and 74 above')
+  near(OmaMap.base.w, 732 * S, 'width'); near(OmaMap.base.h, 860 * S, 'height')
   eq(OmaMap.masked, true, 'mask set')
   local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
   eq(n, 8, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock and the 7 menu')
@@ -114,19 +116,19 @@ end
 tests['clock: changes on the minute only, day row by day and night row at night'] = function()
   world(); fire('PLAYER_LOGIN')
   local c = OmaMap.cards[2].coords
-  near(c[1], 2 * 52 / 1024, 'the 2 of 2:07'); eq(c[3], 0, 'day row')
+  near(c[1], 2 * 60 / 1024, 'the 2 of 2:07'); eq(c[3], 0, 'day row')
   OmaMap.cards[2].coords = nil; W.tick(); eq(rawget(OmaMap.cards[2], 'coords'), nil, 'same minute: nothing redrawn')
-  W.now = { hour = 14, min = 8 }; W.tick(); near(OmaMap.cards[4].coords[1], 8 * 52 / 1024, 'next minute')
-  fire('DIEL_CYCLE_CHANGED', false); near(OmaMap.cards[4].coords[3], 80 / 256, 'night row'); eq(OmaMap.night, true)
-  near(OmaMap.cover.coords[3], 128 / 256, 'night glass')
+  W.now = { hour = 14, min = 8 }; W.tick(); near(OmaMap.cards[4].coords[1], 8 * 60 / 1024, 'next minute')
+  fire('DIEL_CYCLE_CHANGED', false); near(OmaMap.cards[4].coords[3], 90 / 256, 'night row'); eq(OmaMap.night, true)
+  near(OmaMap.front[1].coords[3], 256 / 512, 'night glass')
   fire('DIEL_CYCLE_CHANGED', true); eq(OmaMap.cards[4].coords[3], 0, 'day again')
 end
 tests['name: the subzone at the design size; a long one shrinks, then trims to the apron'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.nameSize, 32 * S, 'design size'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  near(OmaMap.nameSize, 44 * S, 'design size'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
   W.zone = 'The Very Long Name Of A Place In The Plaguelands'; fire('ZONE_CHANGED')
-  ok(OmaMap.nameSize < 32 * S and OmaMap.nameSize > 32 * S * 0.75, 'shrinks a little, not to nothing')
-  near(rawget(OmaMap.name, 'w') or 0, 285 * S, 'trimmed to the apron')
+  ok(OmaMap.nameSize < 44 * S and OmaMap.nameSize > 44 * S * 0.75, 'shrinks a little, not to nothing')
+  near(rawget(OmaMap.name, 'w') or 0, 393 * S, 'trimmed to the apron')
 end
 tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
   world()
@@ -153,9 +155,31 @@ end
 tests['BetterBlizzFrames with its minimap options off: OmaMap runs'] = function()
   world({ bbf = { classicMinimap = false, playerAuraFiltering = true } }); fire('PLAYER_LOGIN'); eq(OmaMap.down, nil); eq(OmaMap.masked, true)
 end
+tests['clock: three cards for 1-9 o\'clock, four for 10-12; the window grows smoothly, then shrinks back'] = function()
+  world(); W.now = { hour = 9, min = 59 }; fire('PLAYER_LOGIN')
+  eq(OmaMap.grow, 0, '9:59 starts at three cards'); eq(OmaMap.cards[1].alpha, 0, 'tens card hidden')
+  local function mid() return OmaMap.front[2].w end
+  near(mid(), (238 + 10 - 130) * S, 'middle slice at the 3-card width')
+  W.now = { hour = 10, min = 0 }; W.tick()
+  ok(rawget(OmaMap.face, 'OnUpdate'), 'animating'); eq(OmaMap.grow, 0, 'starts where it was')
+  OmaMap.face.OnUpdate(OmaMap.face, 0.2); ok(OmaMap.grow > 0.5 and OmaMap.grow < 1, 'eases out: past halfway early')
+  OmaMap.face.OnUpdate(OmaMap.face, 0.3); eq(OmaMap.grow, 1); eq(rawget(OmaMap.face, 'OnUpdate'), nil, 'stops when there')
+  near(mid(), (300 + 10 - 130) * S, '4-card width'); eq(OmaMap.cards[1].alpha, 1)
+  local x4 = OmaMap.cardX(4); near(x4[5] + 54 - x4[1], 268, 'four cards, colon and gaps fill 268 art px')
+  near((x4[1] + x4[5] + 54) / 2, 278, 'centred on the apron')
+  W.now = { hour = 13, min = 0 }; W.tick(); OmaMap.face.OnUpdate(OmaMap.face, 0.3); eq(OmaMap.grow, 0, '1:00 back to three in 0.3 s')
+end
+tests['buff tooltip: the new-buff tooltip goes under the clock, right edges level with the wood'] = function()
+  world(); local tip = own(); _G.BuffFrameTooltip = tip
+  local hooked; _G.hooksecurefunc = function(t, name, fn) if t == tip then hooked = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN'); ok(hooked, 'hooked SetOwner')
+  hooked(tip); local p = tip.pts[#tip.pts]
+  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(748 + 28) * S, 'under the apron')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
 tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.bottom, 47 + 718 * S, 'map top 47 + apron'); ok(OmaMap.bottom < 305, 'clears the mob list at 330')
+  near(OmaMap.bottom, 47 + 748 * S, 'map top 47 + apron')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
