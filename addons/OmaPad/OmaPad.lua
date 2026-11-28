@@ -1620,11 +1620,13 @@ local function probe(on)
 end
 function Scenic.set(on)
   if on == Scenic.on then return end
-  local hide, show = groups(); if not hide then return end
+  if not rawget(_G, 'UIParent') then return end
   Scenic.on = on
   probe(on)
-  if on then keepMinimap(true); show:Stop(); hide:Play()
-  else hide:Stop(); show:Play(); keepMinimap(false) end
+  -- 2026-11-28 bench on the laptop: one animation on UIParent cost 2.3 s in / 3.0 s out (the game walks every
+  -- hidden frame too); the shown pieces alone cost ~0.15 s. UIParent:SetAlpha was 0.01 s but sets a property on a
+  -- game frame (the controller-lockup rule), so: only what is on screen, each with its own one-shot animation.
+  Scenic.pieces(on)
 end
 -- the pieces on screen right now (UIParent's shown children, not the minimap), each faded by its own one-shot
 -- animation: the game only touches what is visible, not the thousands of hidden frames under UIParent
