@@ -588,7 +588,16 @@ local function locate()
       local okc, x, y = pcall(f.GetCenter, f)
       if okc and x and y then
         local _, _, btn = layerOf(a)
-        local vis = (f.IsVisible and f:IsVisible()) and 1 or 0
+        -- 2026-11-28: the gamepad bar keeps a second copy of every button (the "BottomBar" set) that counts as visible
+        -- but is not the one on the TV; the landing was drawn on it, ~30 px off and missed. Score what is really seen:
+        -- shown, drawn (effective alpha), and the layer currently on top.
+        local vis = 0
+        if f.IsVisible and f:IsVisible() then
+          vis = 1
+          local okA, ea = pcall(f.GetEffectiveAlpha, f); if okA and ea and ea > 0.5 then vis = vis + 2 end
+          local nm = f.GetName and f:GetName() or ''
+          if type(nm) == 'string' and nm:find('TopBar', 1, true) then vis = vis + 1 end
+        end
         if not found[btn] or vis > found[btn].vis then
           local e = f:GetEffectiveScale() or 1
           found[btn] = { x = x * e / ui, y = y * e / ui, size = (f:GetWidth() or 40) * e / ui, vis = vis, name = f.GetName and f:GetName() or '?' }
