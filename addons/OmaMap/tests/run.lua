@@ -78,8 +78,8 @@ local S = 198 / 556
 tests['login: art placed to the mockup, square mask, game pieces faded by our animations only, mail icon kept'] = function()
   world(); fire('PLAYER_LOGIN')
   local p = OmaMap.base.pts[1]
-  eq(p[1], 'TOPLEFT'); near(p[4], -78 * S, 'frame starts 78 art px left of the map'); near(p[5], 74 * S, 'and 74 above')
-  near(OmaMap.base.w, 732 * S, 'width'); near(OmaMap.base.h, 860 * S, 'height')
+  eq(p[1], 'TOPLEFT'); near(p[4], -70 * S, 'frame starts 70 art px left of the map'); near(p[5], 66 * S, 'and 66 above')
+  near(OmaMap.base.w, 708 * S, 'width'); near(OmaMap.base.h, 708 * S, 'height')
   eq(OmaMap.masked, true, 'mask set')
   local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
   eq(n, 8, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock and the 7 menu')
@@ -116,19 +116,48 @@ end
 tests['clock: changes on the minute only, day row by day and night row at night'] = function()
   world(); fire('PLAYER_LOGIN')
   local c = OmaMap.cards[2].coords
-  near(c[1], 2 * 60 / 1024, 'the 2 of 2:07'); eq(c[3], 0, 'day row')
+  near(c[1], 2 * 56 / 1024, 'the 2 of 2:07'); eq(c[3], 0, 'day row')
   OmaMap.cards[2].coords = nil; W.tick(); eq(rawget(OmaMap.cards[2], 'coords'), nil, 'same minute: nothing redrawn')
-  W.now = { hour = 14, min = 8 }; W.tick(); near(OmaMap.cards[4].coords[1], 8 * 60 / 1024, 'next minute')
-  fire('DIEL_CYCLE_CHANGED', false); near(OmaMap.cards[4].coords[3], 90 / 256, 'night row'); eq(OmaMap.night, true)
+  W.now = { hour = 14, min = 8 }; W.tick(); near(OmaMap.cards[4].coords[1], 8 * 56 / 1024, 'next minute')
+  fire('DIEL_CYCLE_CHANGED', false); near(OmaMap.cards[4].coords[3], 82 / 256, 'night row'); eq(OmaMap.night, true)
   near(OmaMap.front[1].coords[3], 256 / 512, 'night glass')
   fire('DIEL_CYCLE_CHANGED', true); eq(OmaMap.cards[4].coords[3], 0, 'day again')
 end
-tests['name: the subzone at the design size; a long one shrinks, then trims to the apron'] = function()
+tests['name: the plaque fits the name; a short name gets a short plaque, the longest shrinks a little and fits'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.nameSize, 44 * S, 'design size'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
-  W.zone = 'The Very Long Name Of A Place In The Plaguelands'; fire('ZONE_CHANGED')
-  ok(OmaMap.nameSize < 44 * S and OmaMap.nameSize > 44 * S * 0.75, 'shrinks a little, not to nothing')
-  near(rawget(OmaMap.name, 'w') or 0, 393 * S, 'trimmed to the apron')
+  near(OmaMap.nameSize, 38 * S, 'design size'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  local function plaqueW() return OmaMap.pw end
+  local ruins = plaqueW(); ok(ruins > 120 and ruins < 568, 'between the limits: ' .. ruins)
+  W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  eq(OmaMap.name.text, 'Brill'); ok(plaqueW() < ruins - 100, 'Brill gets a much shorter plaque: ' .. plaqueW()); ok(plaqueW() >= 120, 'never under its floor')
+  W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  ok(OmaMap.nameSize < 38 * S and OmaMap.nameSize >= 38 * S * 0.77, 'shrinks a little'); ok(plaqueW() <= 568, 'never wider than the rail allows')
+end
+tests['motion: settle 0.4 s, old name out fast, spring with no overshoot, new name in soft, then everything stops'] = function()
+  world(); fire('PLAYER_LOGIN'); local start = OmaMap.pw
+  W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED')
+  local f = OmaMap.face; local t, maxw, nameAt, outAt = 0, 0, nil, nil
+  for _ = 1, 90 do
+    f.OnUpdate(f, 1 / 30); t = t + 1 / 30
+    if OmaMap.name.text == 'Ruins of Lordaeron' and t < 0.39 then ok(OmaMap.motion.phase == 'settle', 'waits for the zone to settle') end
+    if not outAt and OmaMap.motion.phase == 'move' then outAt = t end
+    if not nameAt and OmaMap.motion.phase == 'in' then nameAt = t end
+    maxw = math.max(maxw, OmaMap.pw)
+    if not rawget(f, 'OnUpdate') then break end
+  end
+  ok(outAt and outAt > 0.4 and outAt < 0.6, 'old name gone 0.4 + 0.12 s after the change: ' .. tostring(outAt))
+  ok(nameAt and nameAt - outAt < 0.5, 'new name arrives once the plaque is nearly there: ' .. tostring(nameAt))
+  ok(maxw <= OmaMap.motion.target + 0.01, 'no overshoot (' .. maxw .. ' vs ' .. OmaMap.motion.target .. ')')
+  eq(rawget(f, 'OnUpdate'), nil, 'nothing runs when still'); eq(OmaMap.motion.phase, 'still'); ok(t < 1.6, 'all done in ' .. t .. ' s')
+end
+tests['motion: a zone that flickers back during the settle does nothing; a new zone mid-glide keeps the speed'] = function()
+  world(); fire('PLAYER_LOGIN')
+  W.zone = 'Brill'; fire('ZONE_CHANGED'); OmaMap.face.OnUpdate(OmaMap.face, 0.1)
+  W.zone = 'Ruins of Lordaeron'; fire('ZONE_CHANGED'); eq(OmaMap.motion.phase, 'still', 'flickered back: nothing moves'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 17 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  eq(OmaMap.motion.phase, 'move'); local v = OmaMap.motion.v; ok(v < 0, 'shrinking')
+  W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); eq(OmaMap.motion.v, v, 'speed kept: no jump')
+  for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; eq(OmaMap.name.text, 'Venture Co. Operations Center')
 end
 tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
   world()
@@ -155,31 +184,30 @@ end
 tests['BetterBlizzFrames with its minimap options off: OmaMap runs'] = function()
   world({ bbf = { classicMinimap = false, playerAuraFiltering = true } }); fire('PLAYER_LOGIN'); eq(OmaMap.down, nil); eq(OmaMap.masked, true)
 end
-tests['clock: three cards for 1-9 o\'clock, four for 10-12; the window grows smoothly, then shrinks back'] = function()
+tests['clock: three cards for 1-9 o\'clock, four for 10-12; housing and window grow smoothly, then shrink back'] = function()
   world(); W.now = { hour = 9, min = 59 }; fire('PLAYER_LOGIN')
   eq(OmaMap.grow, 0, '9:59 starts at three cards'); eq(OmaMap.cards[1].alpha, 0, 'tens card hidden')
-  local function mid() return OmaMap.front[2].w end
-  near(mid(), (238 + 10 - 130) * S, 'middle slice at the 3-card width')
+  near(OmaMap.housing[2].w, (380 - 56 - 320) * S, 'housing middle at its 3-card width')
   W.now = { hour = 10, min = 0 }; W.tick()
   ok(rawget(OmaMap.face, 'OnUpdate'), 'animating'); eq(OmaMap.grow, 0, 'starts where it was')
-  OmaMap.face.OnUpdate(OmaMap.face, 0.2); ok(OmaMap.grow > 0.5 and OmaMap.grow < 1, 'eases out: past halfway early')
-  OmaMap.face.OnUpdate(OmaMap.face, 0.3); eq(OmaMap.grow, 1); eq(rawget(OmaMap.face, 'OnUpdate'), nil, 'stops when there')
-  near(mid(), (300 + 10 - 130) * S, '4-card width'); eq(OmaMap.cards[1].alpha, 1)
-  local x4 = OmaMap.cardX(4); near(x4[5] + 54 - x4[1], 268, 'four cards, colon and gaps fill 268 art px')
-  near((x4[1] + x4[5] + 54) / 2, 278, 'centred on the apron')
-  W.now = { hour = 13, min = 0 }; W.tick(); OmaMap.face.OnUpdate(OmaMap.face, 0.3); eq(OmaMap.grow, 0, '1:00 back to three in 0.3 s')
+  OmaMap.face.OnUpdate(OmaMap.face, 0.05); OmaMap.face.OnUpdate(OmaMap.face, 0.05); OmaMap.face.OnUpdate(OmaMap.face, 0.05)
+  ok(OmaMap.grow > 0.5 and OmaMap.grow < 1, 'eases out: past halfway early (' .. OmaMap.grow .. ')')
+  for _ = 1, 10 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end; eq(OmaMap.grow, 1); eq(rawget(OmaMap.face, 'OnUpdate'), nil, 'stops when there')
+  near(OmaMap.housing[2].w, (380 - 320) * S, 'housing at 4 cards'); eq(OmaMap.cards[1].alpha, 1)
+  local x4 = OmaMap.cardX(4); near((x4[1] + x4[5] + 48) / 2, 278, 'centred on the map')
+  W.now = { hour = 13, min = 0 }; W.tick(); for _ = 1, 8 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end; eq(OmaMap.grow, 0, '1:00 back to three in 0.3 s')
 end
 tests['buff tooltip: the new-buff tooltip goes under the clock, right edges level with the wood'] = function()
   world(); local tip = own(); _G.BuffFrameTooltip = tip
   local hooked; _G.hooksecurefunc = function(t, name, fn) if t == tip then hooked = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
   dofile('OmaMap.lua'); fire('PLAYER_LOGIN'); ok(hooked, 'hooked SetOwner')
   hooked(tip); local p = tip.pts[#tip.pts]
-  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(748 + 28) * S, 'under the apron')
+  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(733 + 24) * S, 'under the apron')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
 tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.bottom, 47 + 748 * S, 'map top 47 + apron')
+  near(OmaMap.bottom, 47 + (655 + 10 + 68) * S, 'map top 47 + apron')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
