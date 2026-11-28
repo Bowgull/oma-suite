@@ -1550,7 +1550,9 @@ local function scenicPieces()
     local okF, forbidden = pcall(function() return c.IsForbidden and c:IsForbidden() end)
     if okF and not forbidden and c ~= scenicDrv then
       local okN, n = pcall(c.GetName, c)
-      if okN and not (n and KEEP[n]) then list[#list + 1] = c end
+      -- only what's on screen: fading hidden frames too (hundreds of them) made the laptop stutter (2026-11-28)
+      local okV, vis = pcall(c.IsVisible, c)
+      if okN and okV and vis and not (n and KEEP[n]) then list[#list + 1] = c end
     end
   end
   return list
