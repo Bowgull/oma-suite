@@ -192,14 +192,14 @@ tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
   local a = W.slots[slotOf(1, 'none', L)]
   ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the bare D-pad left (v4)')
-  eq(OmaPadCharDB.layoutV, 5, 'paladin layout v5')
+  eq(OmaPadCharDB.layoutV, 6, 'paladin layout v6')
 end
 
 tests['paladin v3: Mastercraft and Polestar on/off on set 1 LT+RT left and right'] = function()
   load('PALADIN', 'Pally', {}, nil)
   learn({ 'Holy Light', 'Find Minerals', 'Blacksmithing' }); pad()
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
-  eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', R), 'Polestar')
+  eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', D), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
   ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
@@ -658,11 +658,12 @@ tests['scenic: will not start in a fight; the Scenic macro is made'] = function(
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
 end
-tests['paladin v5: Scenic lands on LT+RT down; his own button there stays'] = function()
+tests['paladin v6: Scenic on LT+RT right, Polestar on down; his own button there stays'] = function()
   local w = load('PALADIN', 'Bunji', {}, nil); pad('')
-  local a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed')
-  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', D)] = { 'item', 4242 }; pad('')
-  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[2] == 4242, 'his button kept')
+  local a = W.slots[slotOf(1, 'LTRT', R)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on right')
+  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on down')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', R)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(1, 'LTRT', R)]; ok(a and a[2] == 4242, 'his button kept')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
