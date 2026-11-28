@@ -612,6 +612,41 @@ tests['landing: /omapad landtest plays a sample landing and upgrade, /omapad sou
   pad('sound 3337'); eq(OmaPadDB.landSound, 3337); eq(w.sounds[#w.sounds], '3337/SFX', 'played to hear it')
   pad('sound default'); eq(OmaPadDB.landSound, nil); ok(w.sounds[#w.sounds]:find('fanfare.ogg', 1, true), 'back to the fanfare')
 end
+-- ---------- scenic mode (sheet 33) ----------
+local function scenicWorld()
+  local w = load('PALADIN', 'Bunji', {}, nil)
+  local ui = { alpha = 1 }; function ui:SetAlpha(a) self.alpha = a end
+  local mm = { ign = false }; function mm:SetIgnoreParentAlpha(v) self.ign = v end
+  _G.UIParent, _G.MinimapCluster = ui, mm
+  _G.UnitExists = function() return w.target end
+  w.ui, w.mm = ui, mm
+  w.drv = function() local f = OmaPadScenic.drv; return rawget(f, 'OnUpdate') and f or nil end
+  w.tick = function(sec) for _ = 1, math.ceil(sec / 0.05) do local f = w.drv(); if not f then return end; f.OnUpdate(f, 0.05) end end
+  return w
+end
+tests['scenic: the spyglass fades everything but the minimap, and back'] = function()
+  local w = scenicWorld()
+  pad('scenic'); eq(w.mm.ign, true, 'minimap stops following the fade at once')
+  w.tick(0.3); ok(w.ui.alpha > 0 and w.ui.alpha < 1, 'mid-fade: ' .. w.ui.alpha)
+  w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
+  pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
+end
+tests['scenic: danger brings it back; clearing a target does not'] = function()
+  local w = scenicWorld()
+  pad('scenic'); w.tick(1)
+  w.target = nil; w.fire('PLAYER_TARGET_CHANGED'); w.tick(1); eq(w.ui.alpha, 0, 'no target: stays scenic')
+  w.target = true; w.fire('PLAYER_TARGET_CHANGED'); w.tick(1); eq(w.ui.alpha, 1, 'targeting brings it back')
+  pad('scenic'); w.tick(1); w.fire('PLAYER_REGEN_DISABLED'); w.tick(0.25); eq(w.ui.alpha, 1, 'a fight brings it back fast')
+  pad('scenic'); w.tick(1); w.fire('GOSSIP_SHOW'); w.tick(1); eq(w.ui.alpha, 1, 'talking to someone brings it back')
+end
+tests['scenic: will not start in a fight; the Scenic macro is made'] = function()
+  local w = scenicWorld()
+  _G.InCombatLockdown = function() return true end
+  pad('scenic'); w.tick(1); eq(w.ui.alpha, 1, 'stays'); ok(W.said[#W.said]:find('not in a fight', 1, true))
+  _G.InCombatLockdown = function() return false end
+  pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
+  local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
+end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
 for _, n in ipairs(names) do
