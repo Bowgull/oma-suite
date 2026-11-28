@@ -621,10 +621,14 @@ local function scenicWorld()
     return setmetatable({ name = name }, { __index = function(t, k)
       if k == 'GetName' then return function() return name end end
       if k == 'GetObjectType' then return function() return 'Frame' end end
+      if k == 'IsForbidden' then return function() return false end end
       return function() touched[#touched + 1] = name .. ':' .. k end
     end })
   end
-  local kids = { gameFrame('PlayerFrame'), gameFrame('ChatFrame1'), gameFrame('MinimapCluster'), gameFrame('MainActionBar') }
+  local locked = setmetatable({}, { __index = function(_, k)
+    if k == 'IsForbidden' then return function() return true end end
+    return function() error('Attempt to access forbidden object from code tainted by an AddOn') end end })
+  local kids = { gameFrame('PlayerFrame'), locked, gameFrame('ChatFrame1'), gameFrame('MinimapCluster'), gameFrame('MainActionBar') }
   _G.UIParent = { GetChildren = function() return unpack(kids) end }
   _G.UnitExists = function() return w.target end
   local groups = {}

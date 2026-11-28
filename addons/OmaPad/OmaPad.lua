@@ -1545,8 +1545,13 @@ local function scenicPieces()
   local ui, list = rawget(_G, 'UIParent'), {}
   if not (ui and ui.GetChildren) then return list end
   for _, c in ipairs({ ui:GetChildren() }) do
-    local n = c.GetName and c:GetName()
-    if not (n and KEEP[n]) and c ~= scenicDrv then list[#list + 1] = c end
+    -- a forbidden frame (the shop, some game menus) can't even be asked its name by an add-on: skip it, and never
+    -- let one odd piece stop the rest (2026-11-28: GetName on a forbidden child broke the whole fade)
+    local okF, forbidden = pcall(function() return c.IsForbidden and c:IsForbidden() end)
+    if okF and not forbidden and c ~= scenicDrv then
+      local okN, n = pcall(c.GetName, c)
+      if okN and not (n and KEEP[n]) then list[#list + 1] = c end
+    end
   end
   return list
 end
