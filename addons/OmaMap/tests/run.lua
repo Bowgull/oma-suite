@@ -220,6 +220,16 @@ tests['buff tooltip: the new-buff tooltip goes under the clock, right edges leve
   eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(733 + 24) * S, 'under the apron')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
+tests['pointing at an aura: its tooltip goes in the same column, under the pop-up when that is up'] = function()
+  world(); local pop, gt = own(), own(); _G.BuffFrameTooltip = pop; _G.GameTooltip = gt
+  local bf = own(); _G.BuffFrame = bf; local icon = own(); icon.GetParent = function() return bf end
+  local hk = {}; _G.hooksecurefunc = function(t, name, fn) if t == pop or t == gt then hk[t] = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN')
+  hk[gt](gt, icon); local p = gt.pts[#gt.pts]; eq(p[1], 'TOPRIGHT'); eq(p[2], Minimap); near(p[4], 602 * S, 'wood right edge')
+  pop.shown = true; hk[gt](gt, icon); p = gt.pts[#gt.pts]; eq(p[2], pop, 'under the pop-up'); eq(p[3], 'BOTTOMRIGHT')
+  local before = #gt.pts; hk[gt](gt, own()); eq(#gt.pts, before, 'other tooltips are not touched')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
 tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
   world(); fire('PLAYER_LOGIN')
   near(OmaMap.bottom, 47 + (655 + 10 + 68) * S, 'map top 47 + apron')
