@@ -125,7 +125,7 @@ tests['clock: changes on the minute only, day row by day and night row at night'
 end
 tests['name: the plaque fits the name; a short name gets a short plaque, the longest shrinks a little and fits'] = function()
   world(); fire('PLAYER_LOGIN')
-  eq(OmaMap.nameSize, math.floor(38 * S + 0.5), 'design size, whole pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  near(OmaMap.nameSize, OmaMap.snap(38 * S), 'design size, on whole pixels'); local p = OmaMap.onePixel(); near(OmaMap.nameSize / p, math.floor(OmaMap.nameSize / p + 0.5), 'a whole number of pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
   local function plaqueW() return OmaMap.pw end
   local ruins = plaqueW(); ok(ruins > 120 and ruins < 568, 'between the limits: ' .. ruins)
   W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
@@ -160,6 +160,19 @@ tests['motion: a zone that flickers back during the settle does nothing; a new z
   eq(OmaMap.motion.phase, 'move'); local v = OmaMap.motion.v; ok(v < 0, 'shrinking')
   W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); eq(OmaMap.motion.v, v, 'speed kept: no jump')
   for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; eq(OmaMap.name.text, 'Venture Co. Operations Center')
+end
+tests['name: shaded in five bands, bright to dark, each clipping the same text; cut and glint one screen pixel off'] = function()
+  world(); fire('PLAYER_LOGIN')
+  eq(#OmaMap.bands, 5)
+  for _, b in ipairs(OmaMap.bands) do eq(b.fs.text, 'Ruins of Lordaeron', 'same text in every band') end
+  local p = OmaMap.onePixel(); local c = OmaMap.cut.pts[1]; eq(c[4], 0); near(c[5], -p, 'cut one pixel below')
+  local g = OmaMap.glint.pts[1]; near(g[4], -p); near(g[5], p, 'glint one pixel up-left')
+  local prevBottom
+  for i, b in ipairs(OmaMap.bands) do
+    local tl, br = b.clip.pts[1], b.clip.pts[2]
+    if prevBottom then near(tl[5], prevBottom, 'band ' .. i .. ' starts where the last ended') end
+    prevBottom = br[5]
+  end
 end
 tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
   world()
