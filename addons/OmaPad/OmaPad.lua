@@ -1584,23 +1584,41 @@ local function keepMinimap(on)
   local mc = rawget(_G, 'MinimapCluster')
   if mc and mc.SetIgnoreParentAlpha then pcall(mc.SetIgnoreParentAlpha, mc, on) end
 end
-local function holdGroup()
-  if Scenic.hold then return Scenic.hold end
+-- 2026-11-28 v2 (Joshua: "getting into it ... lagged and freezes my screen; getting out is completely smooth"):
+-- the first version held UIParent with a 24-hour looping animation, which re-applied the alpha every frame. Now one
+-- short animation takes it to 0 and SetToFinalAlpha keeps it there with no more work; another brings it back.
+local function oneShot(from, to)
   local ui = rawget(_G, 'UIParent'); if not ui then return end
   local ok, g = pcall(function()
     local g = scenicDrv:CreateAnimationGroup()
-    local a = g:CreateAnimation('Alpha'); a:SetTarget(ui); a:SetFromAlpha(0); a:SetToAlpha(0); a:SetDuration(86400)
+    local a = g:CreateAnimation('Alpha'); a:SetTarget(ui); a:SetFromAlpha(from); a:SetToAlpha(to); a:SetDuration(0.05)
+    g:SetToFinalAlpha(true)
     return g
   end)
-  if ok then Scenic.hold = g end
-  return Scenic.hold
+  return ok and g or nil
+end
+local function groups()
+  if not Scenic.hide then Scenic.hide, Scenic.show = oneShot(1, 0), oneShot(0, 1) end
+  return Scenic.hide, Scenic.show
+end
+-- frame times around a switch, saved for Claude: /omapad scenicprobe on|off
+local function probe(on)
+  if not (OmaPadDB and OmaPadDB.scenicProbe ~= nil and debugprofilestop) then return end
+  local rec = { on = on, at = date and date('%H:%M:%S'), ms = {} }
+  OmaPadDB.scenicProbe = rec
+  local last, n = debugprofilestop(), 0
+  scenicDrv:SetScript('OnUpdate', function()
+    local now = debugprofilestop(); n = n + 1; rec.ms[n] = math.floor(now - last + 0.5); last = now
+    if n >= 90 then scenicDrv:SetScript('OnUpdate', nil) end
+  end)
 end
 function Scenic.set(on)
   if on == Scenic.on then return end
-  local g = holdGroup(); if not g then return end
+  local hide, show = groups(); if not hide then return end
   Scenic.on = on
-  if on then keepMinimap(true); g:Play()
-  else g:Stop(); keepMinimap(false) end
+  probe(on)
+  if on then keepMinimap(true); show:Stop(); hide:Play()
+  else hide:Stop(); show:Play(); keepMinimap(false) end
 end
 function Scenic.toggle()
   if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
@@ -1636,6 +1654,8 @@ SlashCmdList.OMASHUPAD = function(m)
   if m == 'sim' then simulate(); return end
   if m == 'landtest' then Land.test(); return end
   if m == 'scenic' then Scenic.toggle(); return end
+  if m == 'scenicprobe on' then OmaPadDB.scenicProbe = false; say('scenic probe on: switch scenic, then /reload'); return end
+  if m == 'scenicprobe off' then OmaPadDB.scenicProbe = nil; return end
   if m:match('^tipprobe') then OmaPadTipProbe.start(tonumber(m:match('(%d+)'))); return end
   if m:match('^sound') then
     local arg = m:match('^sound%s+(%S+)')
