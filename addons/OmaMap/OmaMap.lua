@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.2' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.6.3' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -281,11 +281,43 @@ function M.buffTip(t)
     t:ClearAllPoints(); t:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', px(WOOD_RIGHT), -px(apronBottom() + 24))
   end)
 end
+-- pointing at a buff or debuff with the controller opens a second tooltip (GameTooltip); the game hangs it off the
+-- icon, over the enemy frame. It goes in the same column, under the pop-up when that is up (Joshua 2026-11-28: "Yes,
+-- B and stacked"), so the two never cover each other or the enemy frame.
+local function auraButton(o)
+  local f = o
+  for _ = 1, 5 do
+    if not f then return false end
+    if f == rawget(_G, 'BuffFrame') or f == rawget(_G, 'DebuffFrame') then return true end
+    f = f.GetParent and f:GetParent()
+  end
+  return false
+end
+M.auraButton = auraButton
+function M.hoverTip(t)
+  if M.down or scale == 0 or not t then return end
+  pcall(function()
+    if t.SetAnchorType then t:SetAnchorType('ANCHOR_NONE') end
+    t:ClearAllPoints()
+    local pop = rawget(_G, 'BuffFrameTooltip')
+    if pop and pop:IsShown() then t:SetPoint('TOPRIGHT', pop, 'BOTTOMRIGHT', 0, -px(16))
+    else t:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', px(WOOD_RIGHT), -px(apronBottom() + 24)) end
+  end)
+end
 local function hookBuffTip()
   local t = rawget(_G, 'BuffFrameTooltip')
   if t and not M.tipHooked and hooksecurefunc then
     M.tipHooked = true
-    hooksecurefunc(t, 'SetOwner', function(self) M.buffTip(self) end)
+    hooksecurefunc(t, 'SetOwner', function(self)
+      M.buffTip(self)
+      local g = rawget(_G, 'GameTooltip')               -- a pointing tooltip already up moves under the new pop-up
+      if g and g:IsShown() and g.GetOwner then local ok, o = pcall(g.GetOwner, g); if ok and auraButton(o) then M.hoverTip(g) end end
+    end)
+  end
+  local g = rawget(_G, 'GameTooltip')
+  if g and not M.hoverHooked and hooksecurefunc then
+    M.hoverHooked = true
+    hooksecurefunc(g, 'SetOwner', function(self, owner) if auraButton(owner) then M.hoverTip(self) end end)
   end
 end
 
