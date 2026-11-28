@@ -559,8 +559,8 @@ end
 -- reports (measured: layout 34 units apart, drawn 62 px apart at 1.406 px/unit), and no scale or animation shows it to
 -- add-ons. So nothing is placed in screen coordinates: every piece is parented to the bar and anchored to a pad button,
 -- offset in the bar's own units, and inherits whatever the game does to the bar. Verified with a marker on the TV.
-local function attach(f, x, y, w, h)
-  local ref = R and R.ref
+local function attach(f, x, y, w, h, at)
+  local ref = at or (R and R.ref)
   f:SetSize(w, h); f:ClearAllPoints()
   if ref and ref.frame and ref.frame.GetParent then
     if f:GetParent() ~= ref.frame:GetParent() then f:SetParent(ref.frame:GetParent()) end
@@ -572,7 +572,7 @@ local function attach(f, x, y, w, h)
 end
 local function placeFace(f, p)
   local s = p.rsize or p.size
-  attach(f, p.rx or p.x, p.ry or p.y, s, s)
+  attach(f, p.rx or p.x, p.ry or p.y, s, s, p.frame and p or nil)        -- each face on its own button
   for _, t in ipairs({ f.back, f.old, f.icon }) do t:ClearAllPoints(); t:SetAllPoints(f) end
   f.ring:ClearAllPoints(); f.ring:SetPoint('CENTER', f); f.ring:SetSize(s + 8, s + 8)
   f.halo:ClearAllPoints(); f.halo:SetPoint('CENTER', f); f.halo:SetSize(s * 1.7, s * 1.7)
@@ -651,11 +651,15 @@ function Draw.start(nSteps)
   if not R then R = makeR() end
   R.at = locate()
   local minX, maxX, top, bottom, size, n = nil, nil, nil, nil, 40, 0
-  R.ref = nil
+  R.ref, R.left, R.right = nil, nil, nil
   for _, p in pairs(R.at) do
     n = n + 1
     local x, y = p.rx or p.x, p.ry or p.y; size = p.rsize or p.size
-    if not R.ref and p.frame then R.ref = p end
+    if p.frame then
+      if not R.ref then R.ref = p end
+      if not R.left or x < (R.left.rx or R.left.x) then R.left = p end
+      if not R.right or x > (R.right.rx or R.right.x) then R.right = p end
+    end
     minX = math.min(minX or x, x); maxX = math.max(maxX or x, x)
     top = math.max(top or y, y); bottom = math.min(bottom or y, y)
   end
@@ -665,8 +669,8 @@ function Draw.start(nSteps)
   if not R.box then return end
   local s, B = size, R.box
   local put = attach
-  put(R.lamps.LT, B.minX - s * 1.1, B.top + s * 0.7, s * 1.15, s * 0.85)   -- first guesses from the sheet: tune on the TV
-  put(R.lamps.RT, B.maxX + s * 1.1, B.top + s * 0.7, s * 1.15, s * 0.85)
+  put(R.lamps.LT, B.minX - s * 1.1, (R.left and (R.left.ry or R.left.y) or B.top) + s * 1.2, s * 1.15, s * 0.85, R.left)   -- first guesses from the sheet: tune on the TV
+  put(R.lamps.RT, B.maxX + s * 1.1, (R.right and (R.right.ry or R.right.y) or B.top) + s * 1.2, s * 1.15, s * 0.85, R.right)
   put(R.lamps.set, (B.minX + B.maxX) / 2, B.top + s * 0.9, s * 1.15, s * 0.85)
   for i = 1, nSteps do local d = dot(i); put(d, (B.minX + B.maxX) / 2 + (i - (nSteps + 1) / 2) * s * 0.2, B.bottom - s * 0.95, s * 0.12, s * 0.12) end
   for i = nSteps + 1, #R.dots do R.dots[i]:Hide() end
