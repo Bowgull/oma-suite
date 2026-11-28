@@ -555,9 +555,24 @@ local function newFace(round)
   f.aIn = f:CreateAnimationGroup(); fade(f.aIn, 0, 1, 220, 1, 'OUT')
   return f
 end
+-- 2026-11-28 (Joshua: "Use math to align correctly"): the game draws the pad bar ~1.3x larger than the positions it
+-- reports (measured: layout 34 units apart, drawn 62 px apart at 1.406 px/unit), and no scale or animation shows it to
+-- add-ons. So nothing is placed in screen coordinates: every piece is parented to the bar and anchored to a pad button,
+-- offset in the bar's own units, and inherits whatever the game does to the bar. Verified with a marker on the TV.
+local function attach(f, x, y, w, h)
+  local ref = R and R.ref
+  f:SetSize(w, h); f:ClearAllPoints()
+  if ref and ref.frame and ref.frame.GetParent then
+    if f:GetParent() ~= ref.frame:GetParent() then f:SetParent(ref.frame:GetParent()) end
+    f:SetFrameStrata('DIALOG'); f:SetFrameLevel((ref.frame:GetFrameLevel() or 1) + 20)
+    f:SetPoint('CENTER', ref.frame, 'CENTER', x - ref.rx, y - ref.ry)
+  else
+    f:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', x, y)
+  end
+end
 local function placeFace(f, p)
-  local s = p.size
-  f:SetSize(s, s); f:ClearAllPoints(); f:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', p.x, p.y)
+  local s = p.rsize or p.size
+  attach(f, p.rx or p.x, p.ry or p.y, s, s)
   for _, t in ipairs({ f.back, f.old, f.icon }) do t:ClearAllPoints(); t:SetAllPoints(f) end
   f.ring:ClearAllPoints(); f.ring:SetPoint('CENTER', f); f.ring:SetSize(s + 8, s + 8)
   f.halo:ClearAllPoints(); f.halo:SetPoint('CENTER', f); f.halo:SetSize(s * 1.7, s * 1.7)
@@ -600,7 +615,8 @@ local function locate()
         end
         if not found[btn] or vis > found[btn].vis then
           local e = f:GetEffectiveScale() or 1
-          found[btn] = { x = x * e / ui, y = y * e / ui, size = (f:GetWidth() or 40) * e / ui, vis = vis, name = f.GetName and f:GetName() or '?' }
+          found[btn] = { x = x * e / ui, y = y * e / ui, size = (f:GetWidth() or 40) * e / ui, vis = vis, name = f.GetName and f:GetName() or '?',
+            frame = f, rx = x, ry = y, rsize = f:GetWidth() or 40 }
         end
       end
     end
@@ -635,17 +651,20 @@ function Draw.start(nSteps)
   if not R then R = makeR() end
   R.at = locate()
   local minX, maxX, top, bottom, size, n = nil, nil, nil, nil, 40, 0
+  R.ref = nil
   for _, p in pairs(R.at) do
-    n = n + 1; size = p.size
-    minX = math.min(minX or p.x, p.x); maxX = math.max(maxX or p.x, p.x)
-    top = math.max(top or p.y, p.y); bottom = math.min(bottom or p.y, p.y)
+    n = n + 1
+    local x, y = p.rx or p.x, p.ry or p.y; size = p.rsize or p.size
+    if not R.ref and p.frame then R.ref = p end
+    minX = math.min(minX or x, x); maxX = math.max(maxX or x, x)
+    top = math.max(top or y, y); bottom = math.min(bottom or y, y)
   end
   local names = {}; for b, p in pairs(R.at) do names[#names + 1] = b .. '=' .. tostring(p.name) end; table.sort(names)
   note('buttons', table.concat(names, ' ')); note('found', n)
   R.box = n > 0 and { minX = minX, maxX = maxX, top = top, bottom = bottom, size = size } or nil
   if not R.box then return end
   local s, B = size, R.box
-  local function put(f, x, y, w, h) f:SetSize(w, h); f:ClearAllPoints(); f:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', x, y) end
+  local put = attach
   put(R.lamps.LT, B.minX - s * 1.1, B.top + s * 0.7, s * 1.15, s * 0.85)   -- first guesses from the sheet: tune on the TV
   put(R.lamps.RT, B.maxX + s * 1.1, B.top + s * 0.7, s * 1.15, s * 0.85)
   put(R.lamps.set, (B.minX + B.maxX) / 2, B.top + s * 0.9, s * 1.15, s * 0.85)
