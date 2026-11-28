@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: OmaMap
+## Notes: A carved wood frame round a rounded-square minimap, and an N for north. Joshua's Oma suite.
+## Author: Omashu
+## Version: 0.1.0
+## X-License: GPL-3.0 (the frame and mask art are Forever Minimap's, by TomLabs; see NOTICE.md)
+OmaMap.lua
