@@ -52,13 +52,13 @@ local function only(allowed)
   for _, c in ipairs(calls) do if not allowed[c] then error('touched a game frame: ' .. c, 2) end end
 end
 
-tests['login: wood band is two thirtieths of the map on every side, mask set, seven game pieces faded by our animations only'] = function()
-  world(); fire('PLAYER_LOGIN')
-  local w = OmaMap.wood.pts
-  eq(#w, 2, 'two anchors'); eq(w[1][4], -198 * 2 / 30, 'left'); eq(w[1][5], 198 * 2 / 30, 'top'); eq(w[2][4], 198 * 2 / 30, 'right')
+tests['login: Blizzard wood frame placed round the map, square mask, eight game pieces faded by our animations only'] = function()
+  world(); _G.AddonCompartmentFrame = recorder('AddonCompartmentFrame'); dofile('OmaMap.lua'); fire('PLAYER_LOGIN')
+  local tl = OmaMap.wood.tl.pts[1]
+  eq(tl[1], 'TOPLEFT', 'corner anchored'); eq(tl[4], -22, 'outer edge 17 units out, plus the atlas margin'); eq(tl[5], 21)
   eq(OmaMap.masked, true, 'mask set')
   local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
-  eq(n, 7, 'ring, sun, coordinates, zone bar, tracking, calendar and the game mail icon faded by our animations')
+  eq(n, 8, 'ring, sun, coordinates, zone bar, tracking, calendar, game mail icon and the 7 menu faded')
   only({ ['Minimap:SetMaskTexture'] = true })
   eq(GetMinimapShape(), 'SQUARE', 'pins and buttons told the shape')
 end
