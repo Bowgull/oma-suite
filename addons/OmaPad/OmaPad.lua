@@ -622,6 +622,22 @@ local function locate()
     end
     f = EnumerateFrames(f)
   end
+  -- the trigger layers' buttons ("...BottomBarActionButtonN") sit hidden behind the visible pad ("...TopBarActionButtonN",
+  -- same N, same spot): draw on the visible twin (2026-11-28, A/B/X/Y faces were drawn on the hidden copy)
+  for btn, p in pairs(found) do
+    local nm = p.name
+    if type(nm) == 'string' and nm:find('BottomBarActionButton', 1, true) then
+      local twin = rawget(_G, (nm:gsub('BottomBarActionButton', 'TopBarActionButton')))
+      if twin and twin.GetCenter then
+        local okc, x, y = pcall(twin.GetCenter, twin)
+        if okc and x and y then
+          local e = twin:GetEffectiveScale() or 1
+          found[btn] = { x = x * e / ui, y = y * e / ui, size = (twin:GetWidth() or 40) * e / ui, vis = p.vis, name = twin:GetName(),
+            frame = twin, rx = x, ry = y, rsize = twin:GetWidth() or 40 }
+        end
+      end
+    end
+  end
   return found
 end
 local function makeR()
