@@ -13,6 +13,15 @@ end
 local function noErrors(T) T.eq(#(OmaDoomedDB.errs or {}), 0, 'no caught errors: ' .. tostring((OmaDoomedDB.errs or {})[1])) end
 local function shows(UI, c, key) return #(UI.showing(c)[key] or {}) end
 return {
+  ['team row: the squares take the mouse (the game shows their tooltip); the class dots do not'] = function(W, T)
+    local ns, F, UI = setup(W)
+    F.mob('nameplate1', A, 'Skum', 300); W.fire('NAME_PLATE_UNIT_ADDED', 'nameplate1'); F.target(A); W.advance(.5)
+    local c = ns.team.c
+    T.ok(UI.group(c, 'full_warrior').buttons[1]:IsMouseEnabled(), 'a class square takes the mouse')
+    T.ok(UI.group(c, 'other').buttons[1]:IsMouseEnabled(), 'the neutral line too')
+    T.ok(not UI.group(c, 'dot_warrior').buttons[1]:IsMouseEnabled(), 'a small class dot stays click-through')
+    noErrors(T)
+  end,
   ['team row: each class line shows its own spells, the rest go to the neutral line, yours never'] = function(W, T)
     local ns, F, UI = setup(W)
     local m = F.mob('nameplate1', A, 'Skum', 300); m.otherAuras = { SUNDER, MARK, FAERIE, UNKNOWN }; m.auras = { 172 }
@@ -68,6 +77,22 @@ return {
     T.ok(casting < tight, 'a cast starts: they slide down (' .. tostring(tight) .. ' -> ' .. tostring(casting) .. ')')
     bar:Hide(); T.eq(y(), tight, 'the cast ends: back up tight')
     T.eq(rawget(ns.team.holder, '_pts').TOPLEFT[1], fp.anchor, 'the team row hangs under the rings and follows them')
+    noErrors(T)
+  end,
+  ['team row: the slide works even when the client never passes the cast bar\'s OnShow (21:07 screenshot)'] = function(W, T)
+    local bar
+    local ns, F, UI = setup(W, { where = 'both' }, function()
+      bar = CreateFrame('StatusBar', 'TargetFrameSpellBar', UIParent); bar:Hide()
+      bar.HookScript = function(_, what) error("Button:HookScript(): Cannot assign script handler for '" .. tostring(what):lower() .. "' (blocked)", 2) end
+    end)
+    F.mob('nameplate1', A, 'Skum', 300); W.fire('NAME_PLATE_UNIT_ADDED', 'nameplate1'); F.target(A); W.advance(.5)
+    local fp = ns.rings.framePair; T.ok(fp, 'rings on the target frame')
+    local function y() local pts = rawget(fp.anchor, '_pts'); return pts and pts.BOTTOMLEFT and pts.BOTTOMLEFT[4] end
+    local tight = y()
+    W.combat = true; bar:Show(); W.advance(.15)
+    T.ok(y() < tight, 'the watch sees the cast bar and slides the rings down')
+    bar:Hide(); W.advance(.15)
+    T.eq(y(), tight, 'and back up when it goes')
     noErrors(T)
   end,
   ['team row: off in settings, nothing is built'] = function(W, T)

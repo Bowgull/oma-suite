@@ -239,6 +239,57 @@ local function dump()
   end)
   d.petLog = (OmashuDumpDB and OmashuDumpDB.petLog) or {}
   table.insert(d.petLog, d.at .. '  ' .. (type(d.pet) == 'table' and table.concat(d.pet, ' ;; ') or tostring(d.pet)))
+  -- the minimap and everything on it (2026-11-28, for OmaMap): read only
+  d.minimap = try(function()
+    local out = {}
+    local function num(v) if type(v) == 'number' and not (issecretvalue and issecretvalue(v)) then return math.floor(v * 100 + 0.5) / 100 end; return tostring(v) end
+    local function txt(r) local ok, t = pcall(function() return r.GetAtlas and r:GetAtlas() or r.GetTexture and r:GetTexture() end); return ok and tostring(t) or '?' end
+    local mx, my = Minimap:GetCenter(); local ms = Minimap:GetEffectiveScale()
+    local function sec(v) return issecretvalue and issecretvalue(v) end
+    local function where(f)
+      local ok, x, y = pcall(f.GetCenter, f); if not ok or not x or not mx or sec(x) or sec(y) then return 'secret or none' end
+      local s = f:GetEffectiveScale() / ms
+      return ('dx %s dy %s'):format(num(x * s - mx), num(y * s - my))
+    end
+    local function row(tag, f)
+      local n = f.GetName and f:GetName() or ('<' .. tostring(f.GetObjectType and f:GetObjectType()) .. '>')
+      local okw = pcall(function() return f:GetWidth() + 0 end)
+      local line = ('%s | %s | %s | strata %s lvl %s | %sx%s | shown %s | mouse %s | %s'):format(tag, n, f.GetObjectType and f:GetObjectType() or '?',
+        tostring(f.GetFrameStrata and f:GetFrameStrata()), tostring(f.GetFrameLevel and f:GetFrameLevel()), num(f:GetWidth()), num(f:GetHeight()),
+        tostring(f:IsShown()), tostring(f.IsMouseEnabled and f:IsMouseEnabled()), where(f))
+      local tex = {}
+      if f.GetRegions then for _, r in ipairs({ f:GetRegions() }) do if r.GetObjectType and r:GetObjectType() == 'Texture' and #tex < 3 then tex[#tex + 1] = txt(r) end end end
+      if #tex > 0 then line = line .. ' | tex ' .. table.concat(tex, ', ') end
+      out[#out + 1] = line
+    end
+    out[#out + 1] = ('UIParent scale %s eff %s | screen %s | uiScale %s useUiScale %s | rotate %s | zoom %s | Minimap %sx%s eff %s | Container scale %s | Cluster scale %s'):format(
+      num(UIParent:GetScale()), num(UIParent:GetEffectiveScale()), table.concat({ GetPhysicalScreenSize() }, 'x'), tostring(C_CVar.GetCVar('uiScale')), tostring(C_CVar.GetCVar('useUiScale')),
+      tostring(C_CVar.GetCVar('rotateMinimap')), tostring(Minimap:GetZoom()), num(Minimap:GetWidth()), num(Minimap:GetHeight()), num(ms),
+      num(MinimapCluster.MinimapContainer and MinimapCluster.MinimapContainer:GetScale() or -1), num(MinimapCluster:GetScale()))
+    for _, r in ipairs({ Minimap:GetRegions() }) do out[#out + 1] = 'Minimap region | ' .. tostring(r:GetName()) .. ' | ' .. r:GetObjectType() .. ' | ' .. txt(r) .. ' | ' .. num(r:GetWidth()) .. 'x' .. num(r:GetHeight()) .. ' | ' .. tostring(r:GetDrawLayer()) end
+    local seen = {}
+    local function kids(tag, p) for _, c in ipairs({ p:GetChildren() }) do if not seen[c] then seen[c] = true; row(tag, c) end end end
+    kids('Minimap', Minimap); kids('Cluster', MinimapCluster)
+    if MinimapCluster.MinimapContainer then kids('Container', MinimapCluster.MinimapContainer) end
+    if MinimapBackdrop then kids('Backdrop', MinimapBackdrop); for _, r in ipairs({ MinimapBackdrop:GetRegions() }) do out[#out + 1] = 'Backdrop region | ' .. tostring(r:GetName()) .. ' | ' .. txt(r) .. ' | ' .. num(r:GetWidth()) .. 'x' .. num(r:GetHeight()) end end
+    -- other add-ons' frames placed near the minimap but parented elsewhere (within 260 units of its centre)
+    local f = EnumerateFrames()
+    while f do
+      if not seen[f] and f ~= Minimap then
+        pcall(function()
+          local ok, x, y = pcall(f.GetCenter, f)
+          if ok and x and mx and not sec(x) and not sec(y) and f:IsVisible() then
+            local es, w = f:GetEffectiveScale(), f:GetWidth()
+            if sec(es) or sec(w) then return end
+            local s = es / ms; local dx, dy = x * s - mx, y * s - my
+            if dx * dx + dy * dy < 260 * 260 and (w or 0) < 400 then seen[f] = true; row('Near', f) end
+          end
+        end)
+      end
+      f = EnumerateFrames(f)
+    end
+    return out
+  end)
   OmashuDumpDB = d
   print('|cffe8c860Omashu:|r read ' .. (type(d.spells) == 'table' and #d.spells or 0) .. ' spells, ' .. (type(d.slots) == 'table' and #d.slots or 0) .. ' slots')
 end
