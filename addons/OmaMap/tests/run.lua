@@ -43,10 +43,11 @@ local function world()
   _G.InCombatLockdown = function() return combat end
   _G.hooksecurefunc = function(t, name, fn) hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end
   _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
-  _G.GetMinimapShape = nil; _G.issecretvalue = nil; _G.OmaMap = nil
+  _G.GetMinimapShape = nil; _G.issecretvalue = nil; _G.OmaMap = nil; _G.OmaMapDB = nil
   dofile('OmaMap.lua')
 end
 local function fire(e) for _, f in ipairs(frames) do if f.ev[e] and f.OnEvent then f:OnEvent(e) end end end
+local function ok(v, m) if not v then error(m or 'expected true', 2) end end
 local function eq(a, b, m) if a ~= b then error((m or '') .. ': expected ' .. tostring(b) .. ', got ' .. tostring(a), 2) end end
 local function only(allowed)
   for _, c in ipairs(calls) do if not allowed[c] then error('touched a game frame: ' .. c, 2) end end
@@ -78,10 +79,10 @@ tests['another add-on already says the shape: left alone'] = function()
   world(); _G.GetMinimapShape = mine; dofile('OmaMap.lua'); eq(GetMinimapShape, mine, 'kept')
 end
 
-tests['mail: the letter shows and breathes only while mail waits'] = function()
-  world(); fire('PLAYER_LOGIN'); eq(OmaMap.mail.shown, false, 'hidden at first')
-  W.mail = true; fire('UPDATE_PENDING_MAIL'); eq(OmaMap.breathe.playing, true, 'breathing')
-  W.mail = false; fire('UPDATE_PENDING_MAIL'); eq(OmaMap.breathe.playing, false, 'stopped'); only({ ['Minimap:SetMaskTexture'] = true })
+tests['mail: nothing drawn (the seal is gone); the state is remembered for the design to come'] = function()
+  world(); fire('PLAYER_LOGIN')
+  W.mail = true; fire('UPDATE_PENDING_MAIL'); eq(OmaMap.hasMail, true, 'remembered'); ok(OmaMap.mail.shown ~= true, 'never shown')
+  only({ ['Minimap:SetMaskTexture'] = true })
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0

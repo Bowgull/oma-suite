@@ -1,7 +1,8 @@
 ## Interface: 16001
 ## Title: OmaMap
-## Notes: A dark wood and silver frame round a square minimap, a diamond N, the zone on a wood sign, the wax seal for mail. All art is the game's own. Joshua's Oma suite.
+## Notes: A dark wood and silver frame round a square minimap, a diamond N, the zone on a matching plaque. Frame art is the game's own; Cinzel font (OFL). Joshua's Oma suite.
 ## Author: Omashu
-## Version: 0.3.0
+## Version: 0.3.1
 ## X-License: MIT
+## SavedVariables: OmaMapDB
 OmaMap.lua
