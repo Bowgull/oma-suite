@@ -1626,6 +1626,35 @@ function Scenic.set(on)
   if on then keepMinimap(true); show:Stop(); hide:Play()
   else hide:Stop(); show:Play(); keepMinimap(false) end
 end
+-- /omapad scenicbench: times each piece of scenic on its own (2026-11-28: entering and leaving froze ~2.5 s)
+function Scenic.bench()
+  local mc, ui = rawget(_G, 'MinimapCluster'), rawget(_G, 'UIParent')
+  local hide, show = groups()
+  local steps = {
+    { 'minimap ignores parent alpha: on', function() keepMinimap(true) end },
+    { 'minimap ignores parent alpha: off', function() keepMinimap(false) end },
+    { 'screen to 0 (minimap hides too)', function() show:Stop(); hide:Play() end },
+    { 'screen back to 1', function() hide:Stop(); show:Play() end },
+  }
+  local i, worst, n, last = 0, 0, 0, nil
+  local f = CreateFrame('Frame')
+  local function nextStep()
+    i = i + 1
+    if not steps[i] then f:SetScript('OnUpdate', nil); return end
+    worst, n = 0, 0
+    local t0 = debugprofilestop(); steps[i][2](); local call = debugprofilestop() - t0
+    last = debugprofilestop()
+    f:SetScript('OnUpdate', function()
+      local now = debugprofilestop(); local d = now - last; last = now; n = n + 1; if d > worst then worst = d end
+      if n >= 40 then
+        f:SetScript('OnUpdate', nil)
+        say(('bench %d %s: call %.0f ms, worst frame %.0f ms'):format(i, steps[i][1], call, worst))
+        C_Timer.After(1, nextStep)
+      end
+    end)
+  end
+  nextStep()
+end
 function Scenic.toggle()
   if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
   Scenic.set(not Scenic.on)
@@ -1660,6 +1689,7 @@ SlashCmdList.OMASHUPAD = function(m)
   if m == 'sim' then simulate(); return end
   if m == 'landtest' then Land.test(); return end
   if m == 'scenic' then Scenic.toggle(); return end
+  if m == 'scenicbench' then Scenic.bench(); return end
   if m == 'scenicprobe on' then OmaPadDB.scenicProbe = {}; say('scenic probe on: frame times print after each switch'); return end
   if m == 'scenicprobe off' then OmaPadDB.scenicProbe = nil; return end
   if m:match('^tipprobe') then OmaPadTipProbe.start(tonumber(m:match('(%d+)'))); return end
