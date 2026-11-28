@@ -29,7 +29,7 @@ local function own(extra)                              -- our own widgets (and o
     if k == 'SetWidth' then return function(_, w) t.w = w end end
     if k == 'SetText' then return function(_, s) t.text = s end end
     if k == 'SetFont' then return function(_, _, s) t.size = s; return true end end
-    if k == 'GetStringWidth' then return function() return #t.text * t.size * 0.45 end end
+    if k == 'GetStringWidth' then return function() return #t.text * t.size * (TEST_WIDE and 0.9 or 0.45) end end
     if k == 'GetName' then return function() return t.name end end
     return function() end
   end })
@@ -131,7 +131,9 @@ tests['name: the plaque fits the name; a short name gets a short plaque, the lon
   W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
   eq(OmaMap.name.text, 'Brill'); ok(plaqueW() < ruins - 100, 'Brill gets a much shorter plaque: ' .. plaqueW()); ok(plaqueW() >= 120, 'never under its floor')
   W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
-  ok(OmaMap.nameSize < 38 * S and OmaMap.nameSize >= 38 * S * 0.77, 'shrinks a little'); ok(plaqueW() <= 568, 'never wider than the rail allows')
+  ok(OmaMap.name:GetStringWidth() <= (568 - 40 + 6) * S + 0.01, 'fits its plaque'); ok(OmaMap.nameSize >= 38 * S * 0.77, 'never below ~80 %'); ok(plaqueW() <= 568, 'never wider than the rail allows')
+  _G.TEST_WIDE = true; W.zone = 'Shrine of the Dormant Flame'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; _G.TEST_WIDE = nil
+  ok(OmaMap.nameSize < 38 * S, 'a name too wide for the rail shrinks')
 end
 tests['motion: settle 0.4 s, old name out fast, spring with no overshoot, new name in soft, then everything stops'] = function()
   world(); fire('PLAYER_LOGIN'); local start = OmaMap.pw
