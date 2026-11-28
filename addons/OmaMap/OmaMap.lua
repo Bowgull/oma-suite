@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.6' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.6.7' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -301,15 +301,40 @@ local function auraButton(o) return auraKind(o) ~= nil end
 -- approve."): verdigris for a buff, amber for a debuff (the clock's day and night colours). Our own frame laid round
 -- the game's tooltip: a 2 px line on its edge and a soft 8 px glow outside it; nothing set on the tooltip itself.
 local EDGE = { buff = { 0.384, 0.659, 0.573 }, debuff = { 0.941, 0.588, 0.235 } }
+-- v2 (2026-11-28, Joshua: the strip version had "sharp edges ... like there's a black hole behind it"): one rounded
+-- shape from two nine-slice textures (art/tipglow, art/tipline: 64 px, 16 px corners, glow margin 12 px), so the glow
+-- falls off smoothly all round and the 2 px line has round corners and a lighter top edge.
 local edges = {}
 M.edges = edges
+local NS, NC, NM = 64, 16, 12
+local function nine(e, file, layer, sub, blend)
+  local t = {}
+  for i = 1, 9 do
+    local x = e:CreateTexture(nil, layer, nil, sub); x:SetTexture(ART .. file); if blend then x:SetBlendMode(blend) end
+    if x.SetSnapToPixelGrid then x:SetSnapToPixelGrid(false); x:SetTexelSnappingBias(0) end
+    t[i] = x
+  end
+  return t
+end
+local function lay(t, e, c)
+  local u = { 0, NC / NS, (NS - NC) / NS, 1 }
+  local pts = { { 'TOPLEFT', 'TOPLEFT' }, { 'TOP', 'TOP' }, { 'TOPRIGHT', 'TOPRIGHT' }, { 'LEFT', 'LEFT' }, { 'CENTER', 'CENTER' },
+    { 'RIGHT', 'RIGHT' }, { 'BOTTOMLEFT', 'BOTTOMLEFT' }, { 'BOTTOM', 'BOTTOM' }, { 'BOTTOMRIGHT', 'BOTTOMRIGHT' } }
+  for row = 0, 2 do for col = 0, 2 do
+    local x = t[row * 3 + col + 1]; x:ClearAllPoints()
+    x:SetTexCoord(u[col + 1], u[col + 2], u[row + 1], u[row + 2])
+    local l = col == 0 and 'LEFT' or col == 2 and 'RIGHT' or nil
+    local tp = row == 0 and 'TOP' or row == 2 and 'BOTTOM' or nil
+    -- corners fixed size; edges stretch between the corners
+    if l and tp then x:SetPoint(tp .. l, e, tp .. l); x:SetSize(c, c)
+    elseif tp then x:SetPoint(tp .. 'LEFT', e, tp .. 'LEFT', c, 0); x:SetPoint(tp .. 'RIGHT', e, tp .. 'RIGHT', -c, 0); x:SetHeight(c)
+    elseif l then x:SetPoint('TOP' .. l, e, 'TOP' .. l, 0, -c); x:SetPoint('BOTTOM' .. l, e, 'BOTTOM' .. l, 0, c); x:SetWidth(c)
+    else x:SetPoint('TOPLEFT', e, 'TOPLEFT', c, -c); x:SetPoint('BOTTOMRIGHT', e, 'BOTTOMRIGHT', -c, c) end
+  end end
+end
 local function newEdge()
   local e = bare('Frame', UIParent); e:EnableMouse(false); e:SetFrameStrata('TOOLTIP'); e:Hide()
-  e.lines, e.glow = {}, {}
-  for i = 1, 4 do
-    local l = e:CreateTexture(nil, 'OVERLAY', nil, 2); l:SetTexture('Interface\\Buttons\\WHITE8X8'); e.lines[i] = l
-    local g = e:CreateTexture(nil, 'OVERLAY', nil, 1); g:SetTexture('Interface\\Buttons\\WHITE8X8'); g:SetBlendMode('ADD'); e.glow[i] = g
-  end
+  e.glow = nine(e, 'tipglow', 'OVERLAY', 1, 'ADD'); e.line = nine(e, 'tipline', 'OVERLAY', 2)
   e.fadeIn = e:CreateAnimationGroup()
   local a = e.fadeIn:CreateAnimation('Alpha'); a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.18); a:SetSmoothing('OUT')
   return e
@@ -326,29 +351,16 @@ function M.edge(t, kind)
   if not kind then if e then e:Hide() end return end
   e = edgeFor(t)
   local c = EDGE[kind]
-  local p = onePixel(); local w, g = 2 * p, 8 * p
-  -- on the tooltip's own border (its art sits ~1-2 px inside its frame; measured in game 2026-11-28), not outside it
-  e:ClearAllPoints(); e:SetPoint('TOPLEFT', t, 'TOPLEFT', 2 * p, -2 * p); e:SetPoint('BOTTOMRIGHT', t, 'BOTTOMRIGHT', -2 * p, 2 * p)
+  local p = onePixel()
+  -- the texture's border sits NM px in from its edge; the tooltip's own border sits ~2 px in from its frame
+  local out = (NM - 2) * p
+  e:ClearAllPoints(); e:SetPoint('TOPLEFT', t, 'TOPLEFT', -out, out); e:SetPoint('BOTTOMRIGHT', t, 'BOTTOMRIGHT', out, -out)
   if t.GetFrameLevel then e:SetFrameLevel((t:GetFrameLevel() or 1) + 5) end
-  local L, G = e.lines, e.glow
-  for i = 1, 4 do L[i]:SetVertexColor(c[1], c[2], c[3], 1); L[i]:ClearAllPoints(); G[i]:ClearAllPoints() end
-  L[1]:SetPoint('TOPLEFT'); L[1]:SetPoint('TOPRIGHT'); L[1]:SetHeight(w)
-  L[2]:SetPoint('BOTTOMLEFT'); L[2]:SetPoint('BOTTOMRIGHT'); L[2]:SetHeight(w)
-  L[3]:SetPoint('TOPLEFT'); L[3]:SetPoint('BOTTOMLEFT'); L[3]:SetWidth(w)
-  L[4]:SetPoint('TOPRIGHT'); L[4]:SetPoint('BOTTOMRIGHT'); L[4]:SetWidth(w)
-  -- the glow fades from the line outwards (gradients), on all four sides
-  local function grad(tx, dir, inner)
-    if tx.SetGradient and CreateColor then
-      local a, b = CreateColor(c[1], c[2], c[3], 0.55), CreateColor(c[1], c[2], c[3], 0)
-      if inner == 'first' then tx:SetGradient(dir, a, b) else tx:SetGradient(dir, b, a) end
-    else tx:SetVertexColor(c[1], c[2], c[3], 0.25) end
-  end
-  G[1]:SetPoint('BOTTOMLEFT', e, 'TOPLEFT', 0, 0); G[1]:SetPoint('BOTTOMRIGHT', e, 'TOPRIGHT', 0, 0); G[1]:SetHeight(g); grad(G[1], 'VERTICAL', 'first')
-  G[2]:SetPoint('TOPLEFT', e, 'BOTTOMLEFT', 0, 0); G[2]:SetPoint('TOPRIGHT', e, 'BOTTOMRIGHT', 0, 0); G[2]:SetHeight(g); grad(G[2], 'VERTICAL', 'last')
-  G[3]:SetPoint('TOPRIGHT', e, 'TOPLEFT', 0, 0); G[3]:SetPoint('BOTTOMRIGHT', e, 'BOTTOMLEFT', 0, 0); G[3]:SetWidth(g); grad(G[3], 'HORIZONTAL', 'last')
-  G[4]:SetPoint('TOPLEFT', e, 'TOPRIGHT', 0, 0); G[4]:SetPoint('BOTTOMLEFT', e, 'BOTTOMRIGHT', 0, 0); G[4]:SetWidth(g); grad(G[4], 'HORIZONTAL', 'first')
+  lay(e.glow, e, NC * p); lay(e.line, e, NC * p)
+  for i = 1, 9 do e.glow[i]:SetVertexColor(c[1], c[2], c[3], 0.9); e.line[i]:SetVertexColor(c[1], c[2], c[3], 1) end
   if not e:IsShown() then e:Show(); e.fadeIn:Play() end
 end
+
 M.auraButton = auraButton
 function M.hoverTip(t)
   if M.down or scale == 0 or not t then return end
