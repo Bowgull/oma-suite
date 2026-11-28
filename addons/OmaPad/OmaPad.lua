@@ -1626,6 +1626,32 @@ function Scenic.set(on)
   if on then keepMinimap(true); show:Stop(); hide:Play()
   else hide:Stop(); show:Play(); keepMinimap(false) end
 end
+-- the pieces on screen right now (UIParent's shown children, not the minimap), each faded by its own one-shot
+-- animation: the game only touches what is visible, not the thousands of hidden frames under UIParent
+function Scenic.pieces(on)
+  Scenic.pg = Scenic.pg or {}
+  if on then
+    local ui = rawget(_G, 'UIParent'); local mc = rawget(_G, 'MinimapCluster')
+    Scenic.held = {}
+    for _, f in ipairs({ ui:GetChildren() }) do
+      local ok = pcall(function()
+        if f == mc or (f.IsForbidden and f:IsForbidden()) or not f:IsShown() or f:GetAlpha() == 0 then return end
+        local g = Scenic.pg[f]
+        if not g then
+          g = { hide = scenicDrv:CreateAnimationGroup(), show = scenicDrv:CreateAnimationGroup() }
+          for k, to in pairs({ hide = 0, show = 1 }) do
+            local a = g[k]:CreateAnimation('Alpha'); a:SetTarget(f); a:SetFromAlpha(1 - to); a:SetToAlpha(to); a:SetDuration(0.05); g[k]:SetToFinalAlpha(true)
+          end
+          Scenic.pg[f] = g
+        end
+        g.show:Stop(); g.hide:Play(); Scenic.held[#Scenic.held + 1] = f
+      end)
+    end
+  else
+    for _, f in ipairs(Scenic.held or {}) do local g = Scenic.pg[f]; if g then g.hide:Stop(); g.show:Play() end end
+    Scenic.held = {}
+  end
+end
 -- /omapad scenicbench: times each piece of scenic on its own (2026-11-28: entering and leaving froze ~2.5 s)
 function Scenic.bench()
   local mc, ui = rawget(_G, 'MinimapCluster'), rawget(_G, 'UIParent')
@@ -1635,6 +1661,8 @@ function Scenic.bench()
     { 'minimap ignores parent alpha: off', function() keepMinimap(false) end },
     { 'screen to 0 (minimap hides too)', function() show:Stop(); hide:Play() end },
     { 'screen back to 1', function() hide:Stop(); show:Play() end },
+    { 'only the shown pieces to 0', function() Scenic.pieces(true) end },
+    { 'only the shown pieces back', function() Scenic.pieces(false) end },
   }
   local i, worst, n, last = 0, 0, 0, nil
   local f = CreateFrame('Frame')
@@ -1648,7 +1676,7 @@ function Scenic.bench()
       local now = debugprofilestop(); local d = now - last; last = now; n = n + 1; if d > worst then worst = d end
       if n >= 40 then
         f:SetScript('OnUpdate', nil)
-        say(('bench %d %s: call %.0f ms, worst frame %.0f ms'):format(i, steps[i][1], call, worst))
+        say(('bench %d %s: call %.0f ms, worst frame %.0f ms%s'):format(i, steps[i][1], call, worst, i == 5 and (', ' .. #(Scenic.held or {}) .. ' pieces') or ''))
         C_Timer.After(1, nextStep)
       end
     end)
