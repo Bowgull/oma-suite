@@ -1514,31 +1514,55 @@ if hooksecurefunc then                                        -- after-hooks onl
 end
 
 -- ---------- Scenic mode (sheet 33, Joshua 2026-11-28: "hides everything but my minimap") ----------
--- The whole interface hangs off UIParent, so fading UIParent's alpha fades every piece together; the minimap cluster
--- ignores its parent's alpha and stays sharp. Alpha, never Hide: hiding is locked in a fight, alpha isn't, so the
--- screen can always come back the moment danger shows up. Fade out 0.6 s (soft), back 0.22 s (quick).
--- Names over heads, chat bubbles and damage numbers are drawn in the world, not on UIParent: they stay.
-local Scenic = { on = false, a = 1 }
+-- Every piece of the interface is a child of UIParent. Each one except the minimap cluster (its clock, zone name and
+-- buttons ride along) is faded by an Alpha animation of OUR OWN frame aimed at it: 1 -> 0 in 0.6 s, then held at 0.
+-- Never SetAlpha / SetIgnoreParentAlpha / Hide on the game's frames: on Forever a property of the game's frames set
+-- from add-on code taints them, and closing a gamepad window later gets SetPreferredGamepadInteractTarget forbidden
+-- (Improved Forever's author, issue 40, commit 8dbee045; their IF.Focus.Fade works the same way). Coming back
+-- stops the hold and plays 0 -> 1 in 0.22 s. Names over heads, chat bubbles and damage numbers are drawn in the
+-- world, not on UIParent: they stay.
+local Scenic = { on = false, fx = {} }
 OmaPadScenic = Scenic
 local scenicDrv = CreateFrame('Frame'); Scenic.drv = scenicDrv
-local function scenicApply(a)
-  Scenic.a = a
-  local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
-  if ui and ui.SetAlpha then ui:SetAlpha(a) end
-  if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
+local KEEP = { MinimapCluster = true }
+local function scenicFx(region)
+  local fx = Scenic.fx[region]
+  if fx then return fx end
+  local ok, made = pcall(function()
+    local out = scenicDrv:CreateAnimationGroup()
+    local fade = out:CreateAnimation('Alpha'); fade:SetTarget(region); fade:SetFromAlpha(1); fade:SetToAlpha(0)
+    fade:SetDuration(0.6); fade:SetSmoothing('OUT'); fade:SetOrder(1)
+    local hold = out:CreateAnimation('Alpha'); hold:SetTarget(region); hold:SetFromAlpha(0); hold:SetToAlpha(0)
+    hold:SetDuration(86400); hold:SetOrder(2)                  -- a day at 0: held until we stop it
+    local back = scenicDrv:CreateAnimationGroup()
+    local up = back:CreateAnimation('Alpha'); up:SetTarget(region); up:SetFromAlpha(0); up:SetToAlpha(1)
+    up:SetDuration(0.22); up:SetSmoothing('IN')
+    return { out = out, back = back }
+  end)
+  if ok and made then Scenic.fx[region] = made; return made end
+end
+local function scenicPieces()
+  local ui, list = rawget(_G, 'UIParent'), {}
+  if not (ui and ui.GetChildren) then return list end
+  for _, c in ipairs({ ui:GetChildren() }) do
+    local n = c.GetName and c:GetName()
+    if not (n and KEEP[n]) and c ~= scenicDrv then list[#list + 1] = c end
+  end
+  return list
 end
 function Scenic.set(on)
   if on == Scenic.on then return end
   Scenic.on = on
-  local from, to, dur, t = Scenic.a, on and 0 or 1, on and 0.6 or 0.22, 0
-  if on then scenicApply(from) end                       -- minimap stops following the fade before it starts
-  scenicDrv:SetScript('OnUpdate', function(_, el)
-    t = t + (el or 0)
-    local k = math.min(1, t / dur)
-    k = on and (1 - (1 - k) ^ 3) or (k * k)               -- leaving the screen eases out; coming back eases in, fast
-    scenicApply(from + (to - from) * k)
-    if k >= 1 then scenicDrv:SetScript('OnUpdate', nil) end
-  end)
+  if on then
+    for _, c in ipairs(scenicPieces()) do
+      local fx = scenicFx(c)
+      if fx then pcall(fx.back.Stop, fx.back); pcall(fx.out.Play, fx.out) end
+    end
+  else
+    for _, fx in pairs(Scenic.fx) do
+      if fx.out:IsPlaying() then pcall(fx.out.Stop, fx.out); pcall(fx.back.Play, fx.back) end
+    end
+  end
 end
 function Scenic.toggle()
   if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
