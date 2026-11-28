@@ -2,7 +2,7 @@
 ## Title: OmaMap
 ## Notes: Dark wood and silver round a square minimap: a diamond N, a flip clock behind glass and the zone inlaid in silver. Frame art from the game's own, upscaled. Joshua's Oma suite.
 ## Author: Omashu
-## Version: 0.5.0
+## Version: 0.6.0
 ## X-License: MIT
 ## SavedVariables: OmaMapDB
 OmaMap.lua
