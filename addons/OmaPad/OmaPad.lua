@@ -1469,6 +1469,60 @@ do
   local rev = CreateFrame('Frame'); rev:RegisterEvent('PLAYER_REGEN_ENABLED'); rev:RegisterEvent('PLAYER_LOGOUT')
   rev:SetScript('OnEvent', function(_, e) if restoreLater or e == 'PLAYER_LOGOUT' then restore(); if e ~= 'PLAYER_LOGOUT' then panelLayout() end end end)
 end
+
+-- ---------- tooltip flight recorder (2026-11-28, Joshua: "the tooltips are still flickering a ton ... you haven't
+-- looked at what the cause is"). /omapad tipprobe starts it for 20 s: every frame, where each tooltip is drawn (TV px),
+-- its size, scale and whether it shows, plus every SetPoint / ClearAllPoints / SetOwner / SetScale / Show / Hide with
+-- the caller's file and line. Saved to OmaPadDB.tipProbe at the next /reload. Read only: hooks and our own frame.
+local Probe = { on = false, rows = {}, hooked = false }
+OmaPadTipProbe = Probe
+local PROBE_TIPS = { 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2', 'NotGameTooltipKroGamepadBags' }
+local function caller()
+  local st = debugstack and debugstack(3, 3, 0) or ''
+  local out = {}
+  for line in st:gmatch('[^\n]+') do
+    local f, l = line:match('([%w_%-%.]+%.lua)[:"%]]*:?(%d+)')
+    if f then out[#out + 1] = f .. ':' .. l end
+  end
+  return table.concat(out, '<')
+end
+local function rec(s) if Probe.on and #Probe.rows < 4000 then Probe.rows[#Probe.rows + 1] = string.format('%.3f %s', GetTime(), s) end end
+local function probeHook()
+  if Probe.hooked or not hooksecurefunc then return end
+  Probe.hooked = true
+  for _, n in ipairs(PROBE_TIPS) do
+    local t = rawget(_G, n)
+    if t then
+      for _, m in ipairs({ 'SetPoint', 'ClearAllPoints', 'SetOwner', 'SetScale', 'SetAnchorType' }) do
+        if t[m] then hooksecurefunc(t, m, function(_, a1) rec(n .. ' ' .. m .. ' ' .. tostring(a1) .. ' ' .. (placing and 'OMAPAD ' or '') .. caller()) end) end
+      end
+      t:HookScript('OnShow', function() rec(n .. ' SHOW') end)
+      t:HookScript('OnHide', function() rec(n .. ' HIDE') end)
+    end
+  end
+end
+local probeDrv = CreateFrame('Frame')
+local last = {}
+probeDrv:SetScript('OnUpdate', function()
+  if not Probe.on then return end
+  if GetTime() > Probe.stop then Probe.on = false; OmaPadDB.tipProbe = Probe.rows; say('tip probe: done, ' .. #Probe.rows .. ' lines; /reload to save'); return end
+  for _, n in ipairs(PROBE_TIPS) do
+    local t = rawget(_G, n)
+    if t then
+      local sig
+      if t:IsShown() and t:GetLeft() then
+        local e = t:GetEffectiveScale() * PX
+        sig = string.format('%d,%d %dx%d s%.2f', t:GetLeft() * e, 1080 - t:GetTop() * e, t:GetWidth() * e, t:GetHeight() * e, t:GetScale())
+      else sig = 'off' end
+      if sig ~= last[n] then last[n] = sig; rec(n .. ' AT ' .. sig) end
+    end
+  end
+end)
+function Probe.start(sec)
+  probeHook(); wipe(Probe.rows); wipe(last); Probe.on = true; Probe.stop = GetTime() + (sec or 20)
+  rec('start ahLayout=' .. tostring(ahLayoutOn) .. ' panel=' .. tostring(panelOn))
+  say('tip probe: recording ' .. (sec or 20) .. ' s; hover the auction rows now')
+end
 _G.OmaPadAhLayout = ahLayout   -- for a /run to try it again
 _G.OmaPadPutTipsForTest = putTips
 
@@ -1579,6 +1633,7 @@ SlashCmdList.OMASHUPAD = function(m)
   if m == 'sim' then simulate(); return end
   if m == 'landtest' then Land.test(); return end
   if m == 'scenic' then Scenic.toggle(); return end
+  if m:match('^tipprobe') then OmaPadTipProbe.start(tonumber(m:match('(%d+)'))); return end
   if m:match('^sound') then
     local arg = m:match('^sound%s+(%S+)')
     if arg == 'default' then OmaPadDB.landSound = nil elseif tonumber(arg) then OmaPadDB.landSound = tonumber(arg) end
