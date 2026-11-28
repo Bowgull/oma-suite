@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 4 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 5 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -181,6 +181,7 @@ LAYOUTS.PALADIN = {
   { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone
   { 1, 'LTRT', R, 'macro', 'Polestar' },                                   -- guide on/off
   { 1, 'LTRT', L, 'macro', 'Mastercraft' },                                -- professions window
+  { 1, 'LTRT', D, 'macro', 'Scenic' },                                     -- v5 (Joshua 2026-11-28 "Down is great"): scenic mode, sheet 33
   { 1, 'LTRT', X, 'food', FOODS },                                         -- +5% kill XP (Well Fed)
   { 1, 'LTRT', Y, 'drink', WATERS },
   { 1, 'LTRT', B, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the aura
