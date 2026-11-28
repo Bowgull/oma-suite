@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.7' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.7.0' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -30,14 +30,16 @@ local FRIZ = 'Fonts\\FRIZQT__.TTF'
 -- one a long plaque. Both are drawn in three slices (left, stretching middle, right) so they can change width.
 local MAPW = 556
 local BASE = { x = -70, y = -66, w = 708, h = 708, tex = 1024 }
-local HOUS = { x = 88, y = 594, w = 380, h = 114, left = 160, right = 160, shrink = 56, tw = 1024, th = 256 }
-local PLQ = { y = 655, w = 588, h = 88, pad = 10, left = 40, right = 40, ph = 68, wmax = 568, wmin = 120, namepad = 20, tw = 1024, th = 128 }
+local HOUS = { x = 88, y = 594, w = 380, h = 92, left = 160, right = 160, shrink = 56, tw = 1024, th = 256 }
+local PLQ = { y = 672, w = 794, h = 102, left = 44, right = 56, mid = 397, inset = 12, extra = 26, ph = 66, step = 34, wmax = 568, wmin = 120, namepad = 20, tw = 1024, th = 128 }
+-- 0.7 (Joshua 2026-11-28, "one shared unit"): the two concave step pieces that join the housing's sides to the base's top
+local STEPS = { w = 44, h = 36, lx = -26, ly = -18, rx = -18, ry = -18, ru = 48, tw = 128, th = 64 }
 local CELL = { w = 56, h = 82, cx = 2, cy = 2, colonX = 616, colonW = 17, tw = 1024, th = 256 }
 local WINT = { w = 281, h = 109, rowh = 128, tw = 512, th = 512, left = 90, right = 40, mid0 = 150, mid1 = 154 }
-local CLOCK = { w4 = 271, w3 = 215, h = 99, x = 278, y = 562, cw = 48, gap = 8, colon = 17, pad = 15 }
-local NAME = { size = 38 }
+local CLOCK = { w4 = 271, w3 = 215, h = 99, x = 278, y = 562, cw = 48, gap = 8, colon = 17, pad = 15, hw4 = 304, hw3 = 248, hb = 677 }
+local NAME = { size = 38, cy = 709 }
 local WOOD_RIGHT = 602
-local function apronBottom(pw) return PLQ.y + PLQ.pad + PLQ.ph end
+local function apronBottom() return CLOCK.hb + PLQ.ph end
 M.layout = { base = BASE, housing = HOUS, plaque = PLQ, clock = CLOCK, name = NAME }
 
 -- wood (+1) and everything in the apron (+2); Polestar's lines sit at +3, pins at +5 and up, so they all draw over us
@@ -56,6 +58,10 @@ M.base = base
 -- the plaque under the housing (the clock stands on it), the housing over it
 local plaque, housing = {}, {}
 for i = 1, 3 do plaque[i] = tex(wood, 'BORDER', 0, 'plaque', true); housing[i] = tex(wood, 'BORDER', 1, 'housing', true) end
+local steps = { tex(wood, 'BORDER', 2, 'steps', true), tex(wood, 'BORDER', 2, 'steps', true) }
+steps[1]:SetTexCoord(0, STEPS.w / STEPS.tw, 0, STEPS.h / STEPS.th)
+steps[2]:SetTexCoord(STEPS.ru / STEPS.tw, (STEPS.ru + STEPS.w) / STEPS.tw, 0, STEPS.h / STEPS.th)
+M.steps = steps
 -- the clock window in three slices, back under the cards and front over them
 local back, front = {}, {}
 for i = 1, 3 do back[i] = tex(face, 'BACKGROUND', 0, 'window', true); front[i] = tex(face, 'OVERLAY', 1, 'window', true) end
@@ -132,6 +138,12 @@ function M.layoutClock()
   local g = M.grow
   local hw = HOUS.w - HOUS.shrink * (1 - g)
   slices(housing, HOUS.tw, HOUS.th, 0, 0, HOUS.w, HOUS.h, HOUS.left, HOUS.right, HOUS.w / 2 - 2, CLOCK.x - hw / 2, HOUS.y, hw)
+  -- the step pieces ride the housing's outer corners, so its sides always curve into the base's top
+  local ho = M.housingWidth()
+  at(steps[1], CLOCK.x - ho / 2 + STEPS.lx, CLOCK.hb + STEPS.ly, STEPS.w, STEPS.h)
+  at(steps[2], CLOCK.x + ho / 2 + STEPS.rx, CLOCK.hb + STEPS.ry, STEPS.w, STEPS.h)
+  -- the base is always at least a step wider than the housing; while the clock grows or shrinks it follows
+  if M.motion and M.motion.phase == 'still' and scale > 0 then local w = M.wantWidth(); if math.abs(w - M.pw) > 0.01 then M.pw = w; M.layoutPlaque() end end
   local w = CLOCK.w3 + (CLOCK.w4 - CLOCK.w3) * g
   local full = w + 10
   local wx = CLOCK.x - full / 2
@@ -150,10 +162,10 @@ end
 
 -- ---- the plaque: its width follows the name
 M.pw = PLQ.wmin
+function M.housingWidth() return CLOCK.hw3 + (CLOCK.hw4 - CLOCK.hw3) * (M.grow or 0) end
 function M.layoutPlaque()
   if scale == 0 then return end
-  local full = M.pw + 2 * PLQ.pad
-  slices(plaque, PLQ.tw, PLQ.th, 0, 0, PLQ.w, PLQ.h, PLQ.left, PLQ.right, PLQ.w / 2 - 2, CLOCK.x - full / 2, PLQ.y, full)
+  slices(plaque, PLQ.tw, PLQ.th, 0, 0, PLQ.w, PLQ.h, PLQ.left, PLQ.right, PLQ.mid, CLOCK.x - M.pw / 2 - PLQ.inset, PLQ.y, M.pw + PLQ.inset + PLQ.extra)
 end
 
 -- ---- motion (Joshua 2026-11-28: "applying absolutely every single smooth motion principle"). One OnUpdate on our own
@@ -222,7 +234,7 @@ function M.setName(text)
 end
 function M.wantWidth()
   local w = (name:GetStringWidth() or 0) / math.max(scale, 0.0001) + 2 * PLQ.namepad
-  return math.min(PLQ.wmax, math.max(PLQ.wmin, w))
+  return math.min(PLQ.wmax, math.max(PLQ.wmin, M.housingWidth() + 2 * PLQ.step, w))
 end
 
 -- the five shading bands: each clips the same text to a fifth of the letters' height (cap top to baseline-ish)
@@ -251,7 +263,7 @@ function M.place()
   wood:ClearAllPoints(); wood:SetAllPoints(Minimap); wood:SetFrameLevel(lvl + 1)
   face:ClearAllPoints(); face:SetAllPoints(Minimap); face:SetFrameLevel(lvl + 2)
   at(base, BASE.x, BASE.y, BASE.w, BASE.h)
-  local ny = PLQ.y + PLQ.pad + PLQ.ph / 2 + 1
+  local ny = NAME.cy
   local p1 = onePixel()
   local nx, nyy = snap(px(MAPW / 2)), snap(px(ny))
   name:ClearAllPoints(); name:SetPoint('CENTER', Minimap, 'TOPLEFT', nx, -nyy)
