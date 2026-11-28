@@ -198,3 +198,105 @@ if hooksecurefunc then
     end)
   end
 end
+
+-- ================= mail lab =================
+-- OmaMap mail lab (2026-11-28, Joshua: three rich animated mail options, "the mail icon should live outside the
+-- frame"). Shown only by /omamap mail 1|2|3 (and /omamap mail off); nothing runs otherwise. Our own frames only.
+--   1  bat courier: the game's own Undercity bat model (creature/bat/bat.m2) hovering beside the frame with a letter
+--   2  silver lantern: the game's lantern item model (misc_1h_lantern_a_01.m2) hanging by a chain, a warm glow breathing
+--   3  flying letter: a letter that sails in, tucks into a silver slot on the frame and glows softly
+local M = OmaMap
+if not M then return end
+local Lab = {}
+M.lab = Lab
+local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
+local BAT, LANTERN = 804504, 147001
+local LETTER = 'Interface\\Icons\\INV_Letter_15'
+
+local host = bare('Frame', Minimap); host:EnableMouse(false); host:SetSize(1, 1); host:Hide()
+host:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', -24, 4)       -- outside the frame, on its left near the top
+Lab.host = host
+
+local function glowTex(parent, size, r, g, b)
+  local t = parent:CreateTexture(nil, 'BACKGROUND'); t:SetAtlas('ChallengeMode-SoftYellowGlow'); t:SetBlendMode('ADD')
+  t:SetVertexColor(r, g, b); t:SetSize(size, size); return t
+end
+local function breathe(tex, lo, hi, dur)
+  local g = tex:CreateAnimationGroup(); g:SetLooping('BOUNCE')
+  local a = g:CreateAnimation('Alpha'); a:SetFromAlpha(lo); a:SetToAlpha(hi); a:SetDuration(dur); a:SetSmoothing('IN_OUT'); return g
+end
+local function arrive(frame, dx, dy, dur)
+  local g = frame:CreateAnimationGroup()
+  local t = g:CreateAnimation('Translation'); t:SetOffset(dx, dy); t:SetDuration(0); t:SetOrder(1)
+  local t2 = g:CreateAnimation('Translation'); t2:SetOffset(-dx, -dy); t2:SetDuration(dur); t2:SetSmoothing('OUT'); t2:SetOrder(2)
+  local a = g:CreateAnimation('Alpha'); a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(dur * 0.6); a:SetOrder(2)
+  return g
+end
+
+-- 1: bat courier
+local batF = bare('Frame', host); batF:SetSize(70, 70); batF:SetPoint('TOPRIGHT', host, 'TOPRIGHT', 0, 0); batF:Hide()
+local batGlow = glowTex(batF, 90, 0.55, 0.75, 1); batGlow:SetPoint('CENTER'); batGlow:SetAlpha(0.35)
+local bat = bare('PlayerModel', batF); bat:SetAllPoints(); bat:EnableMouse(false)
+local batLetter = batF:CreateTexture(nil, 'OVERLAY'); batLetter:SetTexture(LETTER); batLetter:SetSize(18, 18)
+batLetter:SetPoint('BOTTOM', batF, 'BOTTOM', 2, 6); batLetter:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+local batIn = arrive(batF, -60, 40, 0.9)
+Lab[1] = { frame = batF, show = function()
+  pcall(bat.SetModel, bat, BAT); pcall(bat.SetPortraitZoom, bat, 0); pcall(bat.SetCamDistanceScale, bat, 1.6)
+  pcall(bat.SetFacing, bat, math.rad(-25)); pcall(bat.SetAnimation, bat, 0)
+  batF:Show(); batIn:Play()
+end }
+
+-- 2: silver lantern on a chain
+local lanF = bare('Frame', host); lanF:SetSize(60, 90); lanF:SetPoint('TOPRIGHT', host, 'TOPRIGHT', 0, 0); lanF:Hide()
+local chain = lanF:CreateTexture(nil, 'BACKGROUND'); chain:SetColorTexture(0.72, 0.74, 0.78, 1); chain:SetSize(2, 22); chain:SetPoint('TOP')
+local lanGlow = glowTex(lanF, 110, 1, 0.62, 0.25); lanGlow:SetPoint('CENTER', 0, -18)
+local lanBreathe = breathe(lanGlow, 0.35, 0.9, 1.4)
+local lan = bare('PlayerModel', lanF); lan:SetPoint('TOPLEFT', 0, -14); lan:SetPoint('BOTTOMRIGHT'); lan:EnableMouse(false)
+local lanLetter = lanF:CreateTexture(nil, 'OVERLAY'); lanLetter:SetTexture(LETTER); lanLetter:SetSize(16, 16)
+lanLetter:SetPoint('CENTER', 0, -18); lanLetter:SetTexCoord(0.08, 0.92, 0.08, 0.92); lanLetter:SetAlpha(0.85)
+local swing = lanF:CreateAnimationGroup()
+local s1 = swing:CreateAnimation('Translation'); s1:SetOffset(4, 0); s1:SetDuration(0.5); s1:SetSmoothing('OUT'); s1:SetOrder(1)
+local s2 = swing:CreateAnimation('Translation'); s2:SetOffset(-7, 0); s2:SetDuration(0.8); s2:SetSmoothing('IN_OUT'); s2:SetOrder(2)
+local s3 = swing:CreateAnimation('Translation'); s3:SetOffset(3, 0); s3:SetDuration(0.6); s3:SetSmoothing('IN'); s3:SetOrder(3)
+Lab[2] = { frame = lanF, show = function()
+  pcall(lan.SetModel, lan, LANTERN); pcall(lan.SetPortraitZoom, lan, 0); pcall(lan.SetCamDistanceScale, lan, 1.2)
+  pcall(lan.SetFacing, lan, math.rad(20))
+  lanF:Show(); swing:Play(); lanBreathe:Play()
+end }
+
+-- 3: flying letter into a silver slot
+local letF = bare('Frame', host); letF:SetSize(40, 40); letF:SetPoint('TOPRIGHT', host, 'TOPRIGHT', -4, -8); letF:Hide()
+local slot = letF:CreateTexture(nil, 'BACKGROUND', nil, 0); slot:SetColorTexture(1, 1, 1, 1); slot:SetSize(36, 36); slot:SetPoint('CENTER')
+if slot.SetGradient and CreateColor then slot:SetGradient('VERTICAL', CreateColor(0.38, 0.41, 0.46, 1), CreateColor(0.92, 0.94, 0.98, 1)) end
+local slotIn = letF:CreateTexture(nil, 'BACKGROUND', nil, 1); slotIn:SetColorTexture(0.05, 0.06, 0.09, 1); slotIn:SetSize(31, 31); slotIn:SetPoint('CENTER')
+local m = letF:CreateMaskTexture(); m:SetTexture('Interface\\CHARACTERFRAME\\TempPortraitAlphaMask', 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m:SetAllPoints(slot)
+slot:AddMaskTexture(m)
+local m2 = letF:CreateMaskTexture(); m2:SetTexture('Interface\\CHARACTERFRAME\\TempPortraitAlphaMask', 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m2:SetAllPoints(slotIn)
+slotIn:AddMaskTexture(m2)
+local letGlow = glowTex(letF, 70, 1, 0.7, 0.35); letGlow:SetPoint('CENTER')
+local letGlowB = breathe(letGlow, 0.25, 0.75, 1.5)
+local letter = letF:CreateTexture(nil, 'ARTWORK'); letter:SetTexture(LETTER); letter:SetSize(24, 24); letter:SetPoint('CENTER')
+letter:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+local lm = letF:CreateMaskTexture(); lm:SetTexture('Interface\\CHARACTERFRAME\\TempPortraitAlphaMask', 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); lm:SetAllPoints(letter)
+letter:AddMaskTexture(lm)
+local fly = letF:CreateAnimationGroup()
+local f0 = fly:CreateAnimation('Translation'); f0:SetOffset(-140, 60); f0:SetDuration(0); f0:SetOrder(1)
+local f1 = fly:CreateAnimation('Translation'); f1:SetOffset(110, -20); f1:SetDuration(0.55); f1:SetSmoothing('IN'); f1:SetOrder(2)
+local f2 = fly:CreateAnimation('Translation'); f2:SetOffset(30, -40); f2:SetDuration(0.35); f2:SetSmoothing('OUT'); f2:SetOrder(3)
+local fa = fly:CreateAnimation('Alpha'); fa:SetFromAlpha(0); fa:SetToAlpha(1); fa:SetDuration(0.3); fa:SetOrder(2)
+fly:SetScript('OnFinished', function() letGlowB:Play() end)
+Lab[3] = { frame = letF, show = function() letF:Show(); fly:Play() end }
+
+function Lab.show(n)
+  for i = 1, 3 do Lab[i].frame:Hide() end
+  lanBreathe:Stop(); letGlowB:Stop()
+  if not Lab[n] then host:Hide(); return end
+  host:Show(); Lab[n].show()
+end
+
+SLASH_OMAMAP1 = '/omamap'
+SlashCmdList.OMAMAP = function(msg)
+  local n = (msg or ''):match('^mail%s+(%S+)')
+  if n then Lab.show(tonumber(n)); return end
+  print('|cffe8c860OmaMap:|r /omamap mail 1 (bat), 2 (lantern), 3 (letter), off')
+end

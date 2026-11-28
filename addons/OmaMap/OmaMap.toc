@@ -2,7 +2,7 @@
 ## Title: OmaMap
 ## Notes: A dark wood and silver frame round a square minimap, a diamond N, the zone on a matching plaque. Frame art is the game's own; Cinzel font (OFL). Joshua's Oma suite.
 ## Author: Omashu
-## Version: 0.3.1
+## Version: 0.3.2
 ## X-License: MIT
 ## SavedVariables: OmaMapDB
 OmaMap.lua
