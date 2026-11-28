@@ -494,7 +494,17 @@ end
 
 -- ----- drawing (plain frames on UIParent, placed over the game's pad buttons by reading where those are) -----
 local R
-local function setTex(t, list) for _, p in ipairs(list) do local ok, r = pcall(t.SetTexture, t, p); if ok and r ~= false then return p end end end
+local function setTex(t, list)
+  for _, p in ipairs(list) do
+    local ok, r = pcall(t.SetTexture, t, p)
+    if ok and r ~= false then
+      -- IconAlert is a sprite sheet: only its glow cell, the way Blizzard draws it (Blizzard_CommentatorSpell.xml);
+      -- the whole sheet showed stray gold dashes at the icon's top-left (2026-11-28)
+      if p == 'Interface\\SpellActivationOverlay\\IconAlert' then t:SetTexCoord(0.0078125, 0.5078125, 0.27734375, 0.52734375) end
+      return p
+    end
+  end
+end
 local function anim(g, kind, order, ms, smooth)
   local a = g:CreateAnimation(kind); a:SetOrder(order); a:SetDuration(ms / 1000); if smooth then a:SetSmoothing(smooth) end; return a
 end
