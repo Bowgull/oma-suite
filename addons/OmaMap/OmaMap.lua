@@ -15,7 +15,7 @@ OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
 local function secret(v) return issecretvalue and issecretvalue(v) end
-local SERIF = 'Fonts\\MORPHEUS.TTF'           -- the game's own quest-title serif
+local SERIF = 'Interface\\AddOns\\OmaMap\\fonts\\Cinzel.ttf'   -- Cinzel (SIL Open Font License, fonts/OFL.txt)
 
 local frame = bare('Frame', Minimap); frame:EnableMouse(false); M.frame = frame
 local deco = bare('Frame', Minimap); deco:EnableMouse(false); M.deco = deco      -- corners, N, sign, seal: above the wood
@@ -56,28 +56,44 @@ local FIN = 'UI-CharacterCreate-Metal-Finery-Corner'
 local fin = { flipped(deco, 'ARTWORK', FIN, false, false, 53, 46), flipped(deco, 'ARTWORK', FIN, true, false, 53, 46),
   flipped(deco, 'ARTWORK', FIN, false, true, 53, 46), flipped(deco, 'ARTWORK', FIN, true, true, 53, 46) }
 
--- N: Blizzard's silver diamond with a dark field and a silver N
-local nField = deco:CreateTexture(nil, 'ARTWORK', nil, 1); nField:SetColorTexture(0.05, 0.06, 0.09, 1); nField:SetSize(19, 19); nField:SetRotation(math.rad(45))
-local nFrame = atlasTex(deco, 'ARTWORK', 'dragonriding-sgvigor-frame-silver-2x', 2); nFrame:SetSize(29, 41)
+-- N: a diamond plate: a silver-edged square turned 45 degrees round a dark field, with a silver N
+local nEdge = deco:CreateTexture(nil, 'ARTWORK', nil, 1); nEdge:SetColorTexture(1, 1, 1, 1); nEdge:SetSize(23, 23); nEdge:SetRotation(math.rad(45))
+if nEdge.SetGradient and CreateColor then nEdge:SetGradient('VERTICAL', CreateColor(0.42, 0.45, 0.5, 1), CreateColor(0.93, 0.95, 0.98, 1)) end
+local nField = deco:CreateTexture(nil, 'ARTWORK', nil, 2); nField:SetColorTexture(0.05, 0.06, 0.09, 1); nField:SetSize(19, 19); nField:SetRotation(math.rad(45))
+local nFrame = nEdge
 local north = deco:CreateFontString(nil, 'OVERLAY')
-if not north:SetFont(SERIF, 15, '') then north:SetFontObject('GameFontNormalLarge') end
+if not north:SetFont(SERIF, 13, '') then north:SetFontObject('GameFontNormal') end
 north:SetText('N'); north:SetTextColor(0.9, 0.92, 0.96); north:SetShadowColor(0, 0, 0, 1); north:SetShadowOffset(1, -1)
 M.north = north
 
--- the zone on Blizzard's wood sign, under the map
-local sign = atlasTex(deco, 'ARTWORK', 'housing-woodsign-2x'); sign:SetSize(164, 25)
-local zone = deco:CreateFontString(nil, 'OVERLAY')
+-- the zone on a small plaque made of the same dark wood and silver as the frame, under the map
+local signF = bare('Frame', Minimap); signF:EnableMouse(false); signF:SetSize(160, 30)
+local signPanel = signF:CreateTexture(nil, 'BACKGROUND'); signPanel:SetColorTexture(0.06, 0.04, 0.03, 0.92)
+signPanel:SetPoint('TOPLEFT', 5, -5); signPanel:SetPoint('BOTTOMRIGHT', -5, 5)
+local S = {}
+local SK = 0.5                                       -- the frame's pieces at half size
+for key, name in pairs({ tl = 'achievement-wood-nineslice-cornertopleft', tr = 'achievement-wood-nineslice-cornertopright',
+  bl = 'achievement-wood-nineslice-cornerbottomleft', br = 'achievement-wood-nineslice-cornerbottomright',
+  t = '_achievement-wood-nineslice-edgetop', b = '_achievement-wood-nineslice-edgebottom',
+  l = '!achievement-wood-nineslice-edgeleft', r = '!achievement-wood-nineslice-edgeright' }) do
+  local t = signF:CreateTexture(nil, 'BORDER'); t:SetAtlas(name); t:SetSize(64 * SK, 64 * SK); S[key] = t
+end
+S.t:SetHorizTile(true); S.b:SetHorizTile(true); S.l:SetVertTile(true); S.r:SetVertTile(true)
+local m5, m4 = 5 * SK, 4 * SK
+S.tl:SetPoint('TOPLEFT', -m5, m4); S.tr:SetPoint('TOPRIGHT', m5, m4); S.bl:SetPoint('BOTTOMLEFT', -m5, -m5); S.br:SetPoint('BOTTOMRIGHT', m5, -m5)
+S.t:SetPoint('TOPLEFT', S.tl, 'TOPRIGHT'); S.t:SetPoint('BOTTOMRIGHT', S.tr, 'BOTTOMLEFT')
+S.b:SetPoint('TOPLEFT', S.bl, 'TOPRIGHT'); S.b:SetPoint('BOTTOMRIGHT', S.br, 'BOTTOMLEFT')
+S.l:SetPoint('TOPLEFT', S.tl, 'BOTTOMLEFT'); S.l:SetPoint('BOTTOMRIGHT', S.bl, 'TOPRIGHT')
+S.r:SetPoint('TOPLEFT', S.tr, 'BOTTOMLEFT'); S.r:SetPoint('BOTTOMRIGHT', S.br, 'TOPRIGHT')
+local zone = signF:CreateFontString(nil, 'OVERLAY')
 if not zone:SetFont(SERIF, 12, '') then zone:SetFontObject('GameFontNormal') end
-zone:SetShadowColor(0, 0, 0, 1); zone:SetShadowOffset(1, -1); zone:SetWidth(150); zone:SetWordWrap(false)
+zone:SetShadowColor(0, 0, 0, 1); zone:SetShadowOffset(1, -1); zone:SetWidth(144); zone:SetWordWrap(false); zone:SetPoint('CENTER', 0, 0)
+local sign = signF
 M.sign, M.zone = sign, zone
 
--- mail: the Horde wax seal on the frame's top left, a warm glow breathing behind it while mail waits
-local mail = bare('Frame', Minimap); mail:EnableMouse(false); mail:SetSize(30, 28); mail:Hide()
-local glow = mail:CreateTexture(nil, 'BACKGROUND'); glow:SetAtlas('ChallengeMode-SoftYellowGlow'); glow:SetBlendMode('ADD')
-glow:SetVertexColor(1, 0.5, 0.2); glow:SetPoint('CENTER'); glow:SetSize(64, 64)
-local seal = mail:CreateTexture(nil, 'ARTWORK'); seal:SetAtlas('Quest-Horde-WaxSeal'); seal:SetAllPoints()
-local breathe = glow:CreateAnimationGroup(); breathe:SetLooping('BOUNCE')
-local b1 = breathe:CreateAnimation('Alpha'); b1:SetFromAlpha(0.35); b1:SetToAlpha(0.9); b1:SetDuration(1.4); b1:SetSmoothing('IN_OUT')
+-- mail: nothing shown yet (2026-11-28, "What is that red stamp get rid of it I hate it"); the design is still to come
+local mail = bare('Frame', Minimap); mail:EnableMouse(false); mail:SetSize(1, 1); mail:Hide()
+local breathe = mail:CreateAnimationGroup()
 M.mail, M.breathe = mail, breathe
 
 function M.place()
@@ -103,10 +119,8 @@ function M.place()
   local ny = OUT - 19 / 2 + 2                        -- the middle of the top band
   nFrame:ClearAllPoints(); nFrame:SetPoint('CENTER', Minimap, 'TOP', 0, ny)
   nField:ClearAllPoints(); nField:SetPoint('CENTER', nFrame, 'CENTER')
-  north:ClearAllPoints(); north:SetPoint('CENTER', nFrame, 'CENTER', 0, -1)
-  sign:ClearAllPoints(); sign:SetPoint('TOP', Minimap, 'BOTTOM', 0, -(OUT + 30))
-  zone:ClearAllPoints(); zone:SetPoint('CENTER', sign, 'CENTER', 0, 0)
-  mail:ClearAllPoints(); mail:SetPoint('CENTER', Minimap, 'TOPLEFT', 16, -14); mail:SetFrameLevel(lvl + 4)
+  north:ClearAllPoints(); north:SetPoint('CENTER', nFrame, 'CENTER', 0, 0)
+  sign:ClearAllPoints(); sign:SetPoint('TOP', Minimap, 'BOTTOM', 0, -(OUT + 34)); sign:SetFrameLevel(lvl + 2)
 end
 
 local ZONE_COLOURS = { sanctuary = { 0.41, 0.8, 0.94 }, friendly = { 0.55, 0.92, 0.45 }, hostile = { 1, 0.35, 0.3 },
@@ -122,8 +136,7 @@ end
 function M.mailState()
   local has = HasNewMail and HasNewMail()
   if secret(has) then return end
-  if has then if not mail:IsShown() then mail:Show(); breathe:Play() end
-  else breathe:Stop(); mail:Hide() end
+  M.hasMail = has and true or false   -- remembered for the mail design to come; nothing drawn yet
 end
 
 function M.shape()
@@ -155,6 +168,18 @@ function M.refade() for _, g in pairs(M.fades) do g:Stop(); g:Play() end end
 
 if not rawget(_G, 'GetMinimapShape') then function GetMinimapShape() return 'SQUARE' end end
 
+-- which game art this client really has (saved for Claude to read; nothing shown)
+local CHECK = { 'dragonriding-sgvigor-frame-silver-2x', 'housing-woodsign-2x', 'adventure-mission-silver-ring', 'communities-ring-gold',
+  'UI-CharacterCreate-Metal-Finery-Corner', 'achievement-wood-nineslice-cornertopleft', 'challenges-medal-silver',
+  'ui-hud-unitframe-target-portraiton-boss-rare-silver-2x', 'Quest-Horde-WaxSeal', 'ui-frame-metal-cornertopleft-2x', 'ChallengeMode-SoftYellowGlow' }
+local function checkArt()
+  OmaMapDB = OmaMapDB or {}; OmaMapDB.atlas = {}
+  for _, n in ipairs(CHECK) do
+    local info = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(n)
+    OmaMapDB.atlas[n] = info and (tostring(info.file) .. ' ' .. tostring(info.width) .. 'x' .. tostring(info.height)) or 'missing'
+  end
+end
+
 local ev = bare('Frame')
 for _, e in ipairs({ 'PLAYER_LOGIN', 'PLAYER_ENTERING_WORLD', 'PLAYER_REGEN_ENABLED', 'ZONE_CHANGED', 'ZONE_CHANGED_INDOORS',
   'ZONE_CHANGED_NEW_AREA', 'UPDATE_PENDING_MAIL' }) do pcall(ev.RegisterEvent, ev, e) end
@@ -163,6 +188,7 @@ ev:SetScript('OnEvent', function(_, e)
   if e:find('^ZONE_CHANGED') then M.zoneText(); return end
   if e == 'UPDATE_PENDING_MAIL' then M.mailState(); return end
   M.place(); M.shape(); M.fadeAll(); M.refade(); M.zoneText(); M.mailState()
+  if e == 'PLAYER_LOGIN' then pcall(checkArt) end
 end)
 if hooksecurefunc then
   if Minimap.HookScript then Minimap:HookScript('OnSizeChanged', function() M.place() end) end
