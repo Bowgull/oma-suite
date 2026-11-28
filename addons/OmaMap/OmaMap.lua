@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.3' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.6.4' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -284,14 +284,69 @@ end
 -- pointing at a buff or debuff with the controller opens a second tooltip (GameTooltip); the game hangs it off the
 -- icon, over the enemy frame. It goes in the same column, under the pop-up when that is up (Joshua 2026-11-28: "Yes,
 -- B and stacked"), so the two never cover each other or the enemy frame.
-local function auraButton(o)
+-- which aura frame a tooltip's owner sits in: 'buff', 'debuff' or nil
+local function auraKind(o)
   local f = o
   for _ = 1, 5 do
-    if not f then return false end
-    if f == rawget(_G, 'BuffFrame') or f == rawget(_G, 'DebuffFrame') then return true end
+    if not f then return nil end
+    if f == rawget(_G, 'BuffFrame') then return 'buff' end
+    if f == rawget(_G, 'DebuffFrame') then return 'debuff' end
     f = f.GetParent and f:GetParent()
   end
-  return false
+  return nil
+end
+local function auraButton(o) return auraKind(o) ~= nil end
+
+-- the aura tooltips' edge says what they are (Joshua 2026-11-28, mockup 51-auras/tipedge: "Tooltip looks fantastic. I
+-- approve."): verdigris for a buff, amber for a debuff (the clock's day and night colours). Our own frame laid round
+-- the game's tooltip: a 2 px line on its edge and a soft 8 px glow outside it; nothing set on the tooltip itself.
+local EDGE = { buff = { 0.384, 0.659, 0.573 }, debuff = { 0.941, 0.588, 0.235 } }
+local edges = {}
+M.edges = edges
+local function newEdge()
+  local e = bare('Frame', UIParent); e:EnableMouse(false); e:SetFrameStrata('TOOLTIP'); e:Hide()
+  e.lines, e.glow = {}, {}
+  for i = 1, 4 do
+    local l = e:CreateTexture(nil, 'OVERLAY', nil, 2); l:SetTexture('Interface\\Buttons\\WHITE8X8'); e.lines[i] = l
+    local g = e:CreateTexture(nil, 'OVERLAY', nil, 1); g:SetTexture('Interface\\Buttons\\WHITE8X8'); g:SetBlendMode('ADD'); e.glow[i] = g
+  end
+  e.fadeIn = e:CreateAnimationGroup()
+  local a = e.fadeIn:CreateAnimation('Alpha'); a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.18); a:SetSmoothing('OUT')
+  return e
+end
+local function edgeFor(t)
+  local e = edges[t]; if e then return e end
+  e = newEdge(); edges[t] = e
+  if t.HookScript then t:HookScript('OnHide', function() e:Hide() end) end
+  return e
+end
+function M.edge(t, kind)
+  if not t then return end
+  local e = edges[t]
+  if not kind then if e then e:Hide() end return end
+  e = edgeFor(t)
+  local c = EDGE[kind]
+  local p = onePixel(); local w, g = 2 * p, 8 * p
+  e:ClearAllPoints(); e:SetPoint('TOPLEFT', t, 'TOPLEFT', 0, 0); e:SetPoint('BOTTOMRIGHT', t, 'BOTTOMRIGHT', 0, 0)
+  if t.GetFrameLevel then e:SetFrameLevel((t:GetFrameLevel() or 1) + 5) end
+  local L, G = e.lines, e.glow
+  for i = 1, 4 do L[i]:SetVertexColor(c[1], c[2], c[3], 1); L[i]:ClearAllPoints(); G[i]:ClearAllPoints() end
+  L[1]:SetPoint('TOPLEFT'); L[1]:SetPoint('TOPRIGHT'); L[1]:SetHeight(w)
+  L[2]:SetPoint('BOTTOMLEFT'); L[2]:SetPoint('BOTTOMRIGHT'); L[2]:SetHeight(w)
+  L[3]:SetPoint('TOPLEFT'); L[3]:SetPoint('BOTTOMLEFT'); L[3]:SetWidth(w)
+  L[4]:SetPoint('TOPRIGHT'); L[4]:SetPoint('BOTTOMRIGHT'); L[4]:SetWidth(w)
+  -- the glow fades from the line outwards (gradients), on all four sides
+  local function grad(tx, dir, inner)
+    if tx.SetGradient and CreateColor then
+      local a, b = CreateColor(c[1], c[2], c[3], 0.55), CreateColor(c[1], c[2], c[3], 0)
+      if inner == 'first' then tx:SetGradient(dir, a, b) else tx:SetGradient(dir, b, a) end
+    else tx:SetVertexColor(c[1], c[2], c[3], 0.25) end
+  end
+  G[1]:SetPoint('BOTTOMLEFT', e, 'TOPLEFT', -g, 0); G[1]:SetPoint('BOTTOMRIGHT', e, 'TOPRIGHT', g, 0); G[1]:SetHeight(g); grad(G[1], 'VERTICAL', 'first')
+  G[2]:SetPoint('TOPLEFT', e, 'BOTTOMLEFT', -g, 0); G[2]:SetPoint('TOPRIGHT', e, 'BOTTOMRIGHT', g, 0); G[2]:SetHeight(g); grad(G[2], 'VERTICAL', 'last')
+  G[3]:SetPoint('TOPRIGHT', e, 'TOPLEFT', 0, 0); G[3]:SetPoint('BOTTOMRIGHT', e, 'BOTTOMLEFT', 0, 0); G[3]:SetWidth(g); grad(G[3], 'HORIZONTAL', 'last')
+  G[4]:SetPoint('TOPLEFT', e, 'TOPRIGHT', 0, 0); G[4]:SetPoint('BOTTOMLEFT', e, 'BOTTOMRIGHT', 0, 0); G[4]:SetWidth(g); grad(G[4], 'HORIZONTAL', 'first')
+  if not e:IsShown() then e:Show(); e.fadeIn:Play() end
 end
 M.auraButton = auraButton
 function M.hoverTip(t)
@@ -308,8 +363,8 @@ local function hookBuffTip()
   local t = rawget(_G, 'BuffFrameTooltip')
   if t and not M.tipHooked and hooksecurefunc then
     M.tipHooked = true
-    hooksecurefunc(t, 'SetOwner', function(self)
-      M.buffTip(self)
+    hooksecurefunc(t, 'SetOwner', function(self, owner)
+      M.buffTip(self); M.edge(self, auraKind(owner) or 'buff')
       local g = rawget(_G, 'GameTooltip')               -- a pointing tooltip already up moves under the new pop-up
       if g and g:IsShown() and g.GetOwner then local ok, o = pcall(g.GetOwner, g); if ok and auraButton(o) then M.hoverTip(g) end end
     end)
@@ -317,7 +372,7 @@ local function hookBuffTip()
   local g = rawget(_G, 'GameTooltip')
   if g and not M.hoverHooked and hooksecurefunc then
     M.hoverHooked = true
-    hooksecurefunc(g, 'SetOwner', function(self, owner) if auraButton(owner) then M.hoverTip(self) end end)
+    hooksecurefunc(g, 'SetOwner', function(self, owner) local k = auraKind(owner); if k then M.hoverTip(self) end; M.edge(self, k) end)
   end
 end
 

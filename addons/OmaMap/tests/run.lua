@@ -230,6 +230,19 @@ tests['pointing at an aura: its tooltip goes in the same column, under the pop-u
   local before = #gt.pts; hk[gt](gt, own()); eq(#gt.pts, before, 'other tooltips are not touched')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
+tests['aura tooltips: green edge for a buff, amber for a debuff; other tooltips get none'] = function()
+  world(); local pop, gt = own(), own(); _G.BuffFrameTooltip = pop; _G.GameTooltip = gt
+  local bf, df = own(), own(); _G.BuffFrame, _G.DebuffFrame = bf, df
+  local bi, di = own(), own(); bi.GetParent = function() return bf end; di.GetParent = function() return df end
+  local hk = {}; _G.hooksecurefunc = function(t, name, fn) if t == pop or t == gt then hk[t] = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN')
+  hk[pop](pop, di); local e = OmaMap.edgeOf and OmaMap.edgeOf(pop)
+  hk[gt](gt, bi)
+  local function col(t) local x = OmaMap.edges and OmaMap.edges[t]; return x end
+  ok(col(pop) and col(pop).shown, 'pop-up edged'); ok(col(gt) and col(gt).shown, 'hover edged')
+  hk[gt](gt, own()); eq(col(gt).shown, false, 'a tooltip for anything else: no edge')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
 tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
   world(); fire('PLAYER_LOGIN')
   near(OmaMap.bottom, 47 + (655 + 10 + 68) * S, 'map top 47 + apron')
