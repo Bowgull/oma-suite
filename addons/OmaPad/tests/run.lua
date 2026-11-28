@@ -613,36 +613,62 @@ tests['landing: /omapad landtest plays a sample landing and upgrade, /omapad sou
   pad('sound default'); eq(OmaPadDB.landSound, nil); ok(w.sounds[#w.sounds]:find('fanfare.ogg', 1, true), 'back to the fanfare')
 end
 -- ---------- scenic mode (sheet 33) ----------
+-- fake game frames that record any property set on them (none may be), and fake animation groups that record play
 local function scenicWorld()
   local w = load('PALADIN', 'Bunji', {}, nil)
-  local ui = { alpha = 1 }; function ui:SetAlpha(a) self.alpha = a end
-  local mm = { ign = false }; function mm:SetIgnoreParentAlpha(v) self.ign = v end
-  _G.UIParent, _G.MinimapCluster = ui, mm
+  local touched = {}
+  local function gameFrame(name)
+    return setmetatable({ name = name }, { __index = function(t, k)
+      if k == 'GetName' then return function() return name end end
+      if k == 'GetObjectType' then return function() return 'Frame' end end
+      return function() touched[#touched + 1] = name .. ':' .. k end
+    end })
+  end
+  local kids = { gameFrame('PlayerFrame'), gameFrame('ChatFrame1'), gameFrame('MinimapCluster'), gameFrame('MainActionBar') }
+  _G.UIParent = { GetChildren = function() return unpack(kids) end }
   _G.UnitExists = function() return w.target end
-  w.ui, w.mm = ui, mm
-  w.drv = function() local f = OmaPadScenic.drv; return rawget(f, 'OnUpdate') and f or nil end
-  w.tick = function(sec) for _ = 1, math.ceil(sec / 0.05) do local f = w.drv(); if not f then return end; f.OnUpdate(f, 0.05) end end
+  local groups = {}
+  rawset(OmaPadScenic.drv, 'CreateAnimationGroup', function()
+    local g = { playing = false, anims = {} }
+    function g:CreateAnimation() local an = {}; g.anims[#g.anims + 1] = an
+      return setmetatable(an, { __index = function(_, k)
+        if k == 'SetTarget' then return function(_, t) an.target = t; g.target = t end end
+        if k == 'SetFromAlpha' then return function(_, v) an.from = v end end
+        if k == 'SetToAlpha' then return function(_, v) an.to = v end end
+        return function() end end }) end
+    function g:Play() self.playing = true end
+    function g:Stop() self.playing = false end
+    function g:IsPlaying() return self.playing end
+    groups[#groups + 1] = g
+    return g
+  end)
+  w.touched, w.groups = touched, groups
+  -- which pieces are held faded (an "out" group playing: fade to 0, then hold at 0)
+  w.faded = function() local r = {}; for _, g in ipairs(groups) do
+    if g.playing and #g.anims == 2 then r[#r + 1] = g.target.name end end; table.sort(r); return table.concat(r, ',') end
+  w.rising = function() local n = 0; for _, g in ipairs(groups) do if g.playing and #g.anims == 1 then n = n + 1 end end; return n end
   return w
 end
-tests['scenic: the spyglass fades everything but the minimap, and back'] = function()
+tests['scenic: the spyglass fades everything but the minimap, never touching the game frames'] = function()
   local w = scenicWorld()
-  pad('scenic'); eq(w.mm.ign, true, 'minimap stops following the fade at once')
-  w.tick(0.3); ok(w.ui.alpha > 0 and w.ui.alpha < 1, 'mid-fade: ' .. w.ui.alpha)
-  w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
-  pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
+  pad('scenic'); eq(w.faded(), 'ChatFrame1,MainActionBar,PlayerFrame', 'all but the minimap cluster')
+  local g = w.groups[1]; eq(g.anims[1].from, 1); eq(g.anims[1].to, 0); eq(g.anims[2].from, 0); eq(g.anims[2].to, 0)
+  pad('scenic'); eq(w.faded(), '', 'hold stopped'); eq(w.rising(), 3, 'each one fades back in')
+  eq(#w.touched, 0, 'no property of a game frame set: ' .. table.concat(w.touched, ' '))
 end
 tests['scenic: danger brings it back; clearing a target does not'] = function()
   local w = scenicWorld()
-  pad('scenic'); w.tick(1)
-  w.target = nil; w.fire('PLAYER_TARGET_CHANGED'); w.tick(1); eq(w.ui.alpha, 0, 'no target: stays scenic')
-  w.target = true; w.fire('PLAYER_TARGET_CHANGED'); w.tick(1); eq(w.ui.alpha, 1, 'targeting brings it back')
-  pad('scenic'); w.tick(1); w.fire('PLAYER_REGEN_DISABLED'); w.tick(0.25); eq(w.ui.alpha, 1, 'a fight brings it back fast')
-  pad('scenic'); w.tick(1); w.fire('GOSSIP_SHOW'); w.tick(1); eq(w.ui.alpha, 1, 'talking to someone brings it back')
+  pad('scenic')
+  w.target = nil; w.fire('PLAYER_TARGET_CHANGED'); ok(w.faded() ~= '', 'no target: stays scenic')
+  w.target = true; w.fire('PLAYER_TARGET_CHANGED'); eq(w.faded(), '', 'targeting brings it back')
+  pad('scenic'); w.fire('PLAYER_REGEN_DISABLED'); eq(w.faded(), '', 'a fight brings it back')
+  pad('scenic'); w.fire('GOSSIP_SHOW'); eq(w.faded(), '', 'talking to someone brings it back')
+  pad('scenic'); ok(w.faded() ~= '', 'and it can go again'); eq(#w.touched, 0)
 end
 tests['scenic: will not start in a fight; the Scenic macro is made'] = function()
   local w = scenicWorld()
   _G.InCombatLockdown = function() return true end
-  pad('scenic'); w.tick(1); eq(w.ui.alpha, 1, 'stays'); ok(W.said[#W.said]:find('not in a fight', 1, true))
+  pad('scenic'); eq(w.faded(), '', 'stays'); ok(W.said[#W.said]:find('not in a fight', 1, true))
   _G.InCombatLockdown = function() return false end
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
