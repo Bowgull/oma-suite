@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.4' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.6.5' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -327,7 +327,8 @@ function M.edge(t, kind)
   e = edgeFor(t)
   local c = EDGE[kind]
   local p = onePixel(); local w, g = 2 * p, 8 * p
-  e:ClearAllPoints(); e:SetPoint('TOPLEFT', t, 'TOPLEFT', 0, 0); e:SetPoint('BOTTOMRIGHT', t, 'BOTTOMRIGHT', 0, 0)
+  -- on the tooltip's own border (its art sits ~1-2 px inside its frame; measured in game 2026-11-28), not outside it
+  e:ClearAllPoints(); e:SetPoint('TOPLEFT', t, 'TOPLEFT', 2 * p, -2 * p); e:SetPoint('BOTTOMRIGHT', t, 'BOTTOMRIGHT', -2 * p, 2 * p)
   if t.GetFrameLevel then e:SetFrameLevel((t:GetFrameLevel() or 1) + 5) end
   local L, G = e.lines, e.glow
   for i = 1, 4 do L[i]:SetVertexColor(c[1], c[2], c[3], 1); L[i]:ClearAllPoints(); G[i]:ClearAllPoints() end
