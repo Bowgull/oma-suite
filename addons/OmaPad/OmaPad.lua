@@ -1571,48 +1571,34 @@ if hooksecurefunc then                                        -- after-hooks onl
 end
 
 -- ---------- Scenic mode (sheet 33, Joshua 2026-11-28: "hides everything but my minimap") ----------
--- One Alpha animation of OUR OWN frame holds UIParent at 0: a single piece of work per frame, as smooth as the very
--- first try (2026-11-28: holding ~25 pieces one by one stuttered on the laptop). UIParent itself is never SetAlpha'd
--- (Improved Forever, issue 40). The minimap stays because MinimapCluster is told to ignore its parent's alpha: the one
--- property set on a game frame here, the same kind as OmaMap's square mask, on a frame the gamepad focus system
--- ignores; only out of combat, put back the moment scenic ends. A snap, no fade (fades lagged the laptop).
+-- Joshua 2026-11-28: "for scenic, I want the smooth, the first smooth. If there's a problem with it, I'll talk about it."
+-- So this is the first version again: UIParent's alpha faded directly (out 0.6 s soft, back 0.22 s quick) and the
+-- minimap told to ignore its parent's alpha. Measured on the laptop the same day: 11 ms in / 6 ms out, against
+-- 2.3-3.0 s for one Alpha animation on UIParent and ~0.15 s for animating only the shown pieces.
+-- KNOWN RISK, accepted by Joshua: SetAlpha on a game frame is what Improved Forever's author says can taint the
+-- gamepad UI (closing a window later fails on SetPreferredGamepadInteractTarget). If the controller ever locks up
+-- after scenic, this is the first suspect: /reload clears it; the safe fallback is in git history (db99a60..fba29e6).
 -- Names over heads, chat bubbles and damage numbers are drawn in the world, not on UIParent: they stay.
-local Scenic = { on = false }
+local Scenic = { on = false, a = 1 }
 OmaPadScenic = Scenic
 local scenicDrv = CreateFrame('Frame'); Scenic.drv = scenicDrv
-local function keepMinimap(on)
-  local mc = rawget(_G, 'MinimapCluster')
-  if mc and mc.SetIgnoreParentAlpha then pcall(mc.SetIgnoreParentAlpha, mc, on) end
+local function scenicApply(a)
+  Scenic.a = a
+  local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
+  if ui and ui.SetAlpha then ui:SetAlpha(a) end
+  if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
 end
--- 2026-11-28 v2 (Joshua: "getting into it ... lagged and freezes my screen; getting out is completely smooth"):
--- the first version held UIParent with a 24-hour looping animation, which re-applied the alpha every frame. Now one
--- short animation takes it to 0 and SetToFinalAlpha keeps it there with no more work; another brings it back.
-local function oneShot(from, to)
-  local ui = rawget(_G, 'UIParent'); if not ui then return end
-  local ok, g = pcall(function()
-    local g = scenicDrv:CreateAnimationGroup()
-    local a = g:CreateAnimation('Alpha'); a:SetTarget(ui); a:SetFromAlpha(from); a:SetToAlpha(to); a:SetDuration(0.05)
-    g:SetToFinalAlpha(true)
-    return g
-  end)
-  return ok and g or nil
-end
-local function groups()
-  if not Scenic.hide then Scenic.hide, Scenic.show = oneShot(1, 0), oneShot(0, 1) end
-  return Scenic.hide, Scenic.show
-end
--- frame times around a switch, saved for Claude: /omapad scenicprobe on|off
+-- frame times around a switch: /omapad scenicprobe on (prints worst and average after each switch)
 local function probe(on)
-  if not (OmaPadDB and OmaPadDB.scenicProbe ~= nil and debugprofilestop) then return end
+  if not (OmaPadDB and type(OmaPadDB.scenicProbe) == 'table' and debugprofilestop) then return end
   local rec = { on = on, at = date and date('%H:%M:%S'), ms = {} }
-  OmaPadDB.scenicProbe = OmaPadDB.scenicProbe or {}
-  if type(OmaPadDB.scenicProbe) ~= 'table' then OmaPadDB.scenicProbe = {} end
   OmaPadDB.scenicProbe[on and 'enter' or 'leave'] = rec
+  local pf = Scenic.pf or CreateFrame('Frame'); Scenic.pf = pf
   local last, n = debugprofilestop(), 0
-  scenicDrv:SetScript('OnUpdate', function()
+  pf:SetScript('OnUpdate', function()
     local now = debugprofilestop(); n = n + 1; rec.ms[n] = math.floor(now - last + 0.5); last = now
     if n >= 90 then
-      scenicDrv:SetScript('OnUpdate', nil)
+      pf:SetScript('OnUpdate', nil)
       local worst, sum = 0, 0; for _, v in ipairs(rec.ms) do worst = math.max(worst, v); sum = sum + v end
       say(('scenic %s: worst frame %d ms, average %.0f ms over 90 frames'):format(on and 'in' or 'out', worst, sum / n))
     end
@@ -1620,70 +1606,17 @@ local function probe(on)
 end
 function Scenic.set(on)
   if on == Scenic.on then return end
-  if not rawget(_G, 'UIParent') then return end
   Scenic.on = on
   probe(on)
-  -- 2026-11-28 bench on the laptop: one animation on UIParent cost 2.3 s in / 3.0 s out (the game walks every
-  -- hidden frame too); the shown pieces alone cost ~0.15 s. UIParent:SetAlpha was 0.01 s but sets a property on a
-  -- game frame (the controller-lockup rule), so: only what is on screen, each with its own one-shot animation.
-  Scenic.pieces(on)
-end
--- the pieces on screen right now (UIParent's shown children, not the minimap), each faded by its own one-shot
--- animation: the game only touches what is visible, not the thousands of hidden frames under UIParent
-function Scenic.pieces(on)
-  Scenic.pg = Scenic.pg or {}
-  if on then
-    local ui = rawget(_G, 'UIParent'); local mc = rawget(_G, 'MinimapCluster')
-    Scenic.held = {}
-    for _, f in ipairs({ ui:GetChildren() }) do
-      local ok = pcall(function()
-        if f == mc or (f.IsForbidden and f:IsForbidden()) or not f:IsShown() or f:GetAlpha() == 0 then return end
-        local g = Scenic.pg[f]
-        if not g then
-          g = { hide = scenicDrv:CreateAnimationGroup(), show = scenicDrv:CreateAnimationGroup() }
-          for k, to in pairs({ hide = 0, show = 1 }) do
-            local a = g[k]:CreateAnimation('Alpha'); a:SetTarget(f); a:SetFromAlpha(1 - to); a:SetToAlpha(to); a:SetDuration(0.05); g[k]:SetToFinalAlpha(true)
-          end
-          Scenic.pg[f] = g
-        end
-        g.show:Stop(); g.hide:Play(); Scenic.held[#Scenic.held + 1] = f
-      end)
-    end
-  else
-    for _, f in ipairs(Scenic.held or {}) do local g = Scenic.pg[f]; if g then g.hide:Stop(); g.show:Play() end end
-    Scenic.held = {}
-  end
-end
--- /omapad scenicbench: times each piece of scenic on its own (2026-11-28: entering and leaving froze ~2.5 s)
-function Scenic.bench()
-  local mc, ui = rawget(_G, 'MinimapCluster'), rawget(_G, 'UIParent')
-  local hide, show = groups()
-  local steps = {
-    { 'minimap ignores parent alpha: on', function() keepMinimap(true) end },
-    { 'minimap ignores parent alpha: off', function() keepMinimap(false) end },
-    { 'screen to 0 (minimap hides too)', function() show:Stop(); hide:Play() end },
-    { 'screen back to 1', function() hide:Stop(); show:Play() end },
-    { 'only the shown pieces to 0', function() Scenic.pieces(true) end },
-    { 'only the shown pieces back', function() Scenic.pieces(false) end },
-  }
-  local i, worst, n, last = 0, 0, 0, nil
-  local f = CreateFrame('Frame')
-  local function nextStep()
-    i = i + 1
-    if not steps[i] then f:SetScript('OnUpdate', nil); return end
-    worst, n = 0, 0
-    local t0 = debugprofilestop(); steps[i][2](); local call = debugprofilestop() - t0
-    last = debugprofilestop()
-    f:SetScript('OnUpdate', function()
-      local now = debugprofilestop(); local d = now - last; last = now; n = n + 1; if d > worst then worst = d end
-      if n >= 40 then
-        f:SetScript('OnUpdate', nil)
-        say(('bench %d %s: call %.0f ms, worst frame %.0f ms%s'):format(i, steps[i][1], call, worst, i == 5 and (', ' .. #(Scenic.held or {}) .. ' pieces') or ''))
-        C_Timer.After(1, nextStep)
-      end
-    end)
-  end
-  nextStep()
+  local from, to, dur, t = Scenic.a, on and 0 or 1, on and 0.6 or 0.22, 0
+  if on then scenicApply(from) end                       -- minimap stops following the fade before it starts
+  scenicDrv:SetScript('OnUpdate', function(_, el)
+    t = t + (el or 0)
+    local k = math.min(1, t / dur)
+    k = on and (1 - (1 - k) ^ 3) or (k * k)               -- leaving the screen eases out; coming back eases in, fast
+    scenicApply(from + (to - from) * k)
+    if k >= 1 then scenicDrv:SetScript('OnUpdate', nil) end
+  end)
 end
 function Scenic.toggle()
   if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
@@ -1719,7 +1652,6 @@ SlashCmdList.OMASHUPAD = function(m)
   if m == 'sim' then simulate(); return end
   if m == 'landtest' then Land.test(); return end
   if m == 'scenic' then Scenic.toggle(); return end
-  if m == 'scenicbench' then Scenic.bench(); return end
   if m == 'scenicprobe on' then OmaPadDB.scenicProbe = {}; say('scenic probe on: frame times print after each switch'); return end
   if m == 'scenicprobe off' then OmaPadDB.scenicProbe = nil; return end
   if m:match('^tipprobe') then OmaPadTipProbe.start(tonumber(m:match('(%d+)'))); return end
