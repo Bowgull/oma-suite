@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.5' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.6.6' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -343,8 +343,8 @@ function M.edge(t, kind)
       if inner == 'first' then tx:SetGradient(dir, a, b) else tx:SetGradient(dir, b, a) end
     else tx:SetVertexColor(c[1], c[2], c[3], 0.25) end
   end
-  G[1]:SetPoint('BOTTOMLEFT', e, 'TOPLEFT', -g, 0); G[1]:SetPoint('BOTTOMRIGHT', e, 'TOPRIGHT', g, 0); G[1]:SetHeight(g); grad(G[1], 'VERTICAL', 'first')
-  G[2]:SetPoint('TOPLEFT', e, 'BOTTOMLEFT', -g, 0); G[2]:SetPoint('TOPRIGHT', e, 'BOTTOMRIGHT', g, 0); G[2]:SetHeight(g); grad(G[2], 'VERTICAL', 'last')
+  G[1]:SetPoint('BOTTOMLEFT', e, 'TOPLEFT', 0, 0); G[1]:SetPoint('BOTTOMRIGHT', e, 'TOPRIGHT', 0, 0); G[1]:SetHeight(g); grad(G[1], 'VERTICAL', 'first')
+  G[2]:SetPoint('TOPLEFT', e, 'BOTTOMLEFT', 0, 0); G[2]:SetPoint('TOPRIGHT', e, 'BOTTOMRIGHT', 0, 0); G[2]:SetHeight(g); grad(G[2], 'VERTICAL', 'last')
   G[3]:SetPoint('TOPRIGHT', e, 'TOPLEFT', 0, 0); G[3]:SetPoint('BOTTOMRIGHT', e, 'BOTTOMLEFT', 0, 0); G[3]:SetWidth(g); grad(G[3], 'HORIZONTAL', 'last')
   G[4]:SetPoint('TOPLEFT', e, 'TOPRIGHT', 0, 0); G[4]:SetPoint('BOTTOMLEFT', e, 'BOTTOMRIGHT', 0, 0); G[4]:SetWidth(g); grad(G[4], 'HORIZONTAL', 'first')
   if not e:IsShown() then e:Show(); e.fadeIn:Play() end
