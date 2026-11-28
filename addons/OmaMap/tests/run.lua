@@ -127,9 +127,9 @@ tests['name: the plaque fits the name; a short name gets a short plaque, the lon
   world(); fire('PLAYER_LOGIN')
   near(OmaMap.nameSize, OmaMap.snap(38 * S), 'design size, on whole pixels'); local p = OmaMap.onePixel(); near(OmaMap.nameSize / p, math.floor(OmaMap.nameSize / p + 0.5), 'a whole number of pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
   local function plaqueW() return OmaMap.pw end
-  local ruins = plaqueW(); ok(ruins > 120 and ruins < 568, 'between the limits: ' .. ruins)
+  local ruins = plaqueW(); ok(ruins >= 316 and ruins < 568, 'between the limits: ' .. ruins)
   W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
-  eq(OmaMap.name.text, 'Brill'); ok(plaqueW() < ruins - 100, 'Brill gets a much shorter plaque: ' .. plaqueW()); ok(plaqueW() >= 120, 'never under its floor')
+  eq(OmaMap.name.text, 'Brill'); near(plaqueW(), 248 + 2 * 34, 'Brill: the base is the housing plus a step each side'); ok(plaqueW() <= ruins, 'never wider than a longer name')
   W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
   ok(OmaMap.name:GetStringWidth() <= (568 - 40 + 6) * S + 0.01, 'fits its plaque'); ok(OmaMap.nameSize >= 38 * S * 0.77, 'never below ~80 %'); ok(plaqueW() <= 568, 'never wider than the rail allows')
   _G.TEST_WIDE = true; W.zone = 'Shrine of the Dormant Flame'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; _G.TEST_WIDE = nil
@@ -174,6 +174,15 @@ tests['name: shaded in five bands, bright to dark, each clipping the same text; 
     prevBottom = br[5]
   end
 end
+tests['one unit: the step pieces ride the housing corners, and the base widens with the clock'] = function()
+  world(); W.now = { hour = 9, min = 59 }; W.zone = 'Brill'; fire('PLAYER_LOGIN')
+  local l = OmaMap.steps[1].pts[1]; near(l[4], (278 - 248 / 2 - 26) * S, 'left piece at the 3-card corner')
+  near(OmaMap.pw, 316, 'base = housing + 2 steps')
+  W.now = { hour = 10, min = 0 }; W.tick(); for _ = 1, 12 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end
+  l = OmaMap.steps[1].pts[1]; near(l[4], (278 - 304 / 2 - 26) * S, 'left piece moved out with 4 cards')
+  local r = OmaMap.steps[2].pts[1]; near(r[4], (278 + 304 / 2 - 18) * S, 'right piece too')
+  near(OmaMap.pw, 304 + 68, 'base widened with the clock')
+end
 tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
   world()
   local details = own({ name = 'LibDBIcon10_Details', shown = true })
@@ -217,7 +226,7 @@ tests['buff tooltip: the new-buff tooltip goes under the clock, right edges leve
   local hooked; _G.hooksecurefunc = function(t, name, fn) if t == tip then hooked = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
   dofile('OmaMap.lua'); fire('PLAYER_LOGIN'); ok(hooked, 'hooked SetOwner')
   hooked(tip); local p = tip.pts[#tip.pts]
-  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(733 + 24) * S, 'under the apron')
+  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(743 + 24) * S, 'under the apron')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
 tests['pointing at an aura: its tooltip goes in the same column, under the pop-up when that is up'] = function()
@@ -245,7 +254,7 @@ tests['aura tooltips: green edge for a buff, amber for a debuff; other tooltips 
 end
 tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.bottom, 47 + (655 + 10 + 68) * S, 'map top 47 + apron')
+  near(OmaMap.bottom, 47 + 743 * S, 'map top 47 + apron')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
