@@ -1514,61 +1514,36 @@ if hooksecurefunc then                                        -- after-hooks onl
 end
 
 -- ---------- Scenic mode (sheet 33, Joshua 2026-11-28: "hides everything but my minimap") ----------
--- Every piece of the interface is a child of UIParent. Each one except the minimap cluster (its clock, zone name and
--- buttons ride along) is held at alpha 0 by an Alpha animation of OUR OWN frame aimed at it: a snap, no fade (fades lagged the laptop).
--- Never SetAlpha / SetIgnoreParentAlpha / Hide on the game's frames: on Forever a property of the game's frames set
--- from add-on code taints them, and closing a gamepad window later gets SetPreferredGamepadInteractTarget forbidden
--- (Improved Forever's author, issue 40, commit 8dbee045; their IF.Focus.Fade works the same way). Coming back
--- stops the hold and plays 0 -> 1 in 0.22 s. Names over heads, chat bubbles and damage numbers are drawn in the
--- world, not on UIParent: they stay.
-local Scenic = { on = false, fx = {} }
+-- One Alpha animation of OUR OWN frame holds UIParent at 0: a single piece of work per frame, as smooth as the very
+-- first try (2026-11-28: holding ~25 pieces one by one stuttered on the laptop). UIParent itself is never SetAlpha'd
+-- (Improved Forever, issue 40). The minimap stays because MinimapCluster is told to ignore its parent's alpha: the one
+-- property set on a game frame here, the same kind as OmaMap's square mask, on a frame the gamepad focus system
+-- ignores; only out of combat, put back the moment scenic ends. A snap, no fade (fades lagged the laptop).
+-- Names over heads, chat bubbles and damage numbers are drawn in the world, not on UIParent: they stay.
+local Scenic = { on = false }
 OmaPadScenic = Scenic
 local scenicDrv = CreateFrame('Frame'); Scenic.drv = scenicDrv
-local KEEP = { MinimapCluster = true }
-local function scenicFx(region)
-  local fx = Scenic.fx[region]
-  if fx then return fx end
-  local ok, made = pcall(function()
-    local out = scenicDrv:CreateAnimationGroup()
-    -- snap, no fade (Joshua 2026-11-28: "The fade isn't working it's laggy af let's just make it snap"): held at 0
-    local hold = out:CreateAnimation('Alpha'); hold:SetTarget(region); hold:SetFromAlpha(0); hold:SetToAlpha(0)
-    hold:SetDuration(86400)                                    -- a day at 0: held until we stop it
-    local back = scenicDrv:CreateAnimationGroup()
-    local up = back:CreateAnimation('Alpha'); up:SetTarget(region); up:SetFromAlpha(1); up:SetToAlpha(1)
-    up:SetDuration(0.01)                                       -- coming back is a snap too
-    return { out = out, back = back }
-  end)
-  if ok and made then Scenic.fx[region] = made; return made end
+local function keepMinimap(on)
+  local mc = rawget(_G, 'MinimapCluster')
+  if mc and mc.SetIgnoreParentAlpha then pcall(mc.SetIgnoreParentAlpha, mc, on) end
 end
-local function scenicPieces()
-  local ui, list = rawget(_G, 'UIParent'), {}
-  if not (ui and ui.GetChildren) then return list end
-  for _, c in ipairs({ ui:GetChildren() }) do
-    -- a forbidden frame (the shop, some game menus) can't even be asked its name by an add-on: skip it, and never
-    -- let one odd piece stop the rest (2026-11-28: GetName on a forbidden child broke the whole fade)
-    local okF, forbidden = pcall(function() return c.IsForbidden and c:IsForbidden() end)
-    if okF and not forbidden and c ~= scenicDrv then
-      local okN, n = pcall(c.GetName, c)
-      -- only what's on screen: fading hidden frames too (hundreds of them) made the laptop stutter (2026-11-28)
-      local okV, vis = pcall(c.IsVisible, c)
-      if okN and okV and vis and not (n and KEEP[n]) then list[#list + 1] = c end
-    end
-  end
-  return list
+local function holdGroup()
+  if Scenic.hold then return Scenic.hold end
+  local ui = rawget(_G, 'UIParent'); if not ui then return end
+  local ok, g = pcall(function()
+    local g = scenicDrv:CreateAnimationGroup()
+    local a = g:CreateAnimation('Alpha'); a:SetTarget(ui); a:SetFromAlpha(0); a:SetToAlpha(0); a:SetDuration(86400)
+    return g
+  end)
+  if ok then Scenic.hold = g end
+  return Scenic.hold
 end
 function Scenic.set(on)
   if on == Scenic.on then return end
+  local g = holdGroup(); if not g then return end
   Scenic.on = on
-  if on then
-    for _, c in ipairs(scenicPieces()) do
-      local fx = scenicFx(c)
-      if fx then pcall(fx.back.Stop, fx.back); pcall(fx.out.Play, fx.out) end
-    end
-  else
-    for _, fx in pairs(Scenic.fx) do
-      if fx.out:IsPlaying() then pcall(fx.out.Stop, fx.out); pcall(fx.back.Play, fx.back) end
-    end
-  end
+  if on then keepMinimap(true); g:Play()
+  else g:Stop(); keepMinimap(false) end
 end
 function Scenic.toggle()
   if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
