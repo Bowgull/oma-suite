@@ -1515,7 +1515,7 @@ end
 
 -- ---------- Scenic mode (sheet 33, Joshua 2026-11-28: "hides everything but my minimap") ----------
 -- Every piece of the interface is a child of UIParent. Each one except the minimap cluster (its clock, zone name and
--- buttons ride along) is faded by an Alpha animation of OUR OWN frame aimed at it: 1 -> 0 in 0.3 s (0.6 lagged on the laptop, Joshua 2026-11-28 "Shorter fade"), then held at 0.
+-- buttons ride along) is held at alpha 0 by an Alpha animation of OUR OWN frame aimed at it: a snap, no fade (fades lagged the laptop).
 -- Never SetAlpha / SetIgnoreParentAlpha / Hide on the game's frames: on Forever a property of the game's frames set
 -- from add-on code taints them, and closing a gamepad window later gets SetPreferredGamepadInteractTarget forbidden
 -- (Improved Forever's author, issue 40, commit 8dbee045; their IF.Focus.Fade works the same way). Coming back
@@ -1530,13 +1530,12 @@ local function scenicFx(region)
   if fx then return fx end
   local ok, made = pcall(function()
     local out = scenicDrv:CreateAnimationGroup()
-    local fade = out:CreateAnimation('Alpha'); fade:SetTarget(region); fade:SetFromAlpha(1); fade:SetToAlpha(0)
-    fade:SetDuration(0.3); fade:SetSmoothing('OUT'); fade:SetOrder(1)
+    -- snap, no fade (Joshua 2026-11-28: "The fade isn't working it's laggy af let's just make it snap"): held at 0
     local hold = out:CreateAnimation('Alpha'); hold:SetTarget(region); hold:SetFromAlpha(0); hold:SetToAlpha(0)
-    hold:SetDuration(86400); hold:SetOrder(2)                  -- a day at 0: held until we stop it
+    hold:SetDuration(86400)                                    -- a day at 0: held until we stop it
     local back = scenicDrv:CreateAnimationGroup()
-    local up = back:CreateAnimation('Alpha'); up:SetTarget(region); up:SetFromAlpha(0); up:SetToAlpha(1)
-    up:SetDuration(0.22); up:SetSmoothing('IN')
+    local up = back:CreateAnimation('Alpha'); up:SetTarget(region); up:SetFromAlpha(1); up:SetToAlpha(1)
+    up:SetDuration(0.01)                                       -- coming back is a snap too
     return { out = out, back = back }
   end)
   if ok and made then Scenic.fx[region] = made; return made end

@@ -650,14 +650,14 @@ local function scenicWorld()
   w.touched, w.groups = touched, groups
   -- which pieces are held faded (an "out" group playing: fade to 0, then hold at 0)
   w.faded = function() local r = {}; for _, g in ipairs(groups) do
-    if g.playing and #g.anims == 2 then r[#r + 1] = g.target.name end end; table.sort(r); return table.concat(r, ',') end
-  w.rising = function() local n = 0; for _, g in ipairs(groups) do if g.playing and #g.anims == 1 then n = n + 1 end end; return n end
+    if g.playing and #g.anims == 1 and g.anims[1].to == 0 then r[#r + 1] = g.target.name end end; table.sort(r); return table.concat(r, ',') end
+  w.rising = function() local n = 0; for _, g in ipairs(groups) do if g.playing and g.anims[1].to == 1 then n = n + 1 end end; return n end
   return w
 end
 tests['scenic: the spyglass fades everything but the minimap, never touching the game frames'] = function()
   local w = scenicWorld()
   pad('scenic'); eq(w.faded(), 'ChatFrame1,MainActionBar,PlayerFrame', 'all but the minimap cluster')
-  local g = w.groups[1]; eq(g.anims[1].from, 1); eq(g.anims[1].to, 0); eq(g.anims[2].from, 0); eq(g.anims[2].to, 0)
+  local g = w.groups[1]; eq(#g.anims, 1, 'a snap: one hold, no fade'); eq(g.anims[1].from, 0); eq(g.anims[1].to, 0)
   pad('scenic'); eq(w.faded(), '', 'hold stopped'); eq(w.rising(), 3, 'each one fades back in')
   eq(#w.touched, 0, 'no property of a game frame set: ' .. table.concat(w.touched, ' '))
 end
