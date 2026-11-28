@@ -35,6 +35,7 @@ local function petFightBody()
   end
 end
 local METERS_MACRO = { 'Meters', '/ommeters', 'INV_Misc_PocketWatch_01' }         -- damage + threat meters, show/hide
+local SCENIC_MACRO = { 'Scenic', '/omapad scenic', 'INV_Misc_Spyglass_03' }       -- sheet 33: everything but the minimap fades
 local MACROS_BY_CLASS = {}
 MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (his old "Good Boi", split for the pad)
   -- Defensive Assist + attack (Joshua 2026-11-11, "fighting for weeks"). Measured in game: Forever's pet bar has Assist,
@@ -43,7 +44,7 @@ MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (hi
   -- key-up a bare /click sends). Its slot depends on the demon, so the body is rebuilt whenever the pet changes.
   { 'PetFight', function() return petFightBody() end, 'Ability_Warrior_Charge' },     -- defensive assist + attack my target
   { 'PetHome',  '/petpassive\n/petfollow', 'Ability_Tracking' },                     -- passive + come back
-  METERS_MACRO,
+  METERS_MACRO, SCENIC_MACRO,
 }
 -- Paladin v3 (Joshua 2026-11-26): Mastercraft's window and Polestar's guide on/off (for hanging out in town) on the two
 -- set 1 buttons Blacksmithing and Find Minerals had (Find Minerals stays on once switched on; Mastercraft runs professions)
@@ -52,8 +53,8 @@ MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (hi
 local MASTERCRAFT_MACRO = { 'Mastercraft', '/mc', 'Trade_BlackSmithing' }
 -- all of Polestar (guide window, arrow, map pins) off and back on: its own hide switch (Joshua: the arrow stayed)
 local POLESTAR_MACRO = { 'Polestar', '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'INV_Misc_Map_01' }
-MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO }
-local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO } end
+MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO }
+local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO, SCENIC_MACRO } end
 -- the warlock's retired macros (character macros, so only ever on the warlock)
 local OLD_MACROS = { WARLOCK = { 'Bolt', 'PetGo', 'PetBack', 'PetMove', 'PetOne', 'PetTwo', 'Stone', 'Drink',
   'Pointer' } } -- Pointer (2026-11-26): OmaPointer's toggle; that add-on is removed, so its button is dead
@@ -1511,6 +1512,57 @@ if hooksecurefunc then                                        -- after-hooks onl
   end
 end
 
+-- ---------- Scenic mode (sheet 33, Joshua 2026-11-28: "hides everything but my minimap") ----------
+-- The whole interface hangs off UIParent, so fading UIParent's alpha fades every piece together; the minimap cluster
+-- ignores its parent's alpha and stays sharp. Alpha, never Hide: hiding is locked in a fight, alpha isn't, so the
+-- screen can always come back the moment danger shows up. Fade out 0.6 s (soft), back 0.22 s (quick).
+-- Names over heads, chat bubbles and damage numbers are drawn in the world, not on UIParent: they stay.
+local Scenic = { on = false, a = 1 }
+OmaPadScenic = Scenic
+local scenicDrv = CreateFrame('Frame'); Scenic.drv = scenicDrv
+local function scenicApply(a)
+  Scenic.a = a
+  local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
+  if ui and ui.SetAlpha then ui:SetAlpha(a) end
+  if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
+end
+function Scenic.set(on)
+  if on == Scenic.on then return end
+  Scenic.on = on
+  local from, to, dur, t = Scenic.a, on and 0 or 1, on and 0.6 or 0.22, 0
+  if on then scenicApply(from) end                       -- minimap stops following the fade before it starts
+  scenicDrv:SetScript('OnUpdate', function(_, el)
+    t = t + (el or 0)
+    local k = math.min(1, t / dur)
+    k = on and (1 - (1 - k) ^ 3) or (k * k)               -- leaving the screen eases out; coming back eases in, fast
+    scenicApply(from + (to - from) * k)
+    if k >= 1 then scenicDrv:SetScript('OnUpdate', nil) end
+  end)
+end
+function Scenic.toggle()
+  if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
+  Scenic.set(not Scenic.on)
+end
+local function scenicBack() if Scenic.on then Scenic.set(false) end end
+-- danger, or anything that wants him to read or press something, brings it all back
+local scenicEv = CreateFrame('Frame')
+for _, e in ipairs({ 'PLAYER_REGEN_DISABLED', 'PLAYER_TARGET_CHANGED', 'PLAYER_DEAD', 'GOSSIP_SHOW', 'MERCHANT_SHOW',
+  'MAIL_SHOW', 'LOOT_OPENED', 'QUEST_DETAIL', 'QUEST_GREETING', 'QUEST_PROGRESS', 'QUEST_COMPLETE', 'TRAINER_SHOW',
+  'AUCTION_HOUSE_SHOW', 'BANKFRAME_OPENED', 'TAXIMAP_OPENED', 'TRADE_SHOW', 'READY_CHECK', 'CONFIRM_SUMMON',
+  'RESURRECT_REQUEST', 'DUEL_REQUESTED', 'PARTY_INVITE_REQUEST', 'LFG_PROPOSAL_SHOW' }) do
+  pcall(scenicEv.RegisterEvent, scenicEv, e)               -- an event this client doesn't have is skipped, not an error
+end
+scenicEv:SetScript('OnEvent', function(_, e)
+  if e == 'PLAYER_TARGET_CHANGED' and not (UnitExists and UnitExists('target')) then return end   -- clearing a target isn't danger
+  scenicBack()
+end)
+if hooksecurefunc then                                     -- after-hooks: menus, bags, map, chat and popups bring it back
+  for _, fn in ipairs({ 'ShowUIPanel', 'ToggleGameMenu', 'ToggleAllBags', 'OpenAllBags', 'ToggleWorldMap',
+    'StaticPopup_Show', 'ChatFrame_OpenChat', 'ChatEdit_ActivateChat' }) do
+    if rawget(_G, fn) then hooksecurefunc(fn, scenicBack) end
+  end
+end
+
 -- /ompad: re-check now.  /ompad sim: replay levelling on a copy and check the rules.  /ompad mine: hand every pad button back to the add-on (forgets which were his).
 -- /omapad landtest: one sample landing and one upgrade on the pad.  /omapad sound <id>: a game sound kit instead of the
 -- fanfare, played once to hear it; /omapad sound default: back to the fanfare; /omapad sound: says which one is set.
@@ -1520,6 +1572,7 @@ SlashCmdList.OMASHUPAD = function(m)
   m = m or ''
   if m == 'sim' then simulate(); return end
   if m == 'landtest' then Land.test(); return end
+  if m == 'scenic' then Scenic.toggle(); return end
   if m:match('^sound') then
     local arg = m:match('^sound%s+(%S+)')
     if arg == 'default' then OmaPadDB.landSound = nil elseif tonumber(arg) then OmaPadDB.landSound = tonumber(arg) end
