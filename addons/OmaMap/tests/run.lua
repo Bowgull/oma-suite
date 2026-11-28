@@ -38,6 +38,7 @@ local function world()
   _G.HasNewMail = function() return W.mail end
   _G.C_DateAndTime = { IsDayTime = function() return W.day end }
   W = { mail = false, day = true }
+  _G.SlashCmdList = {}
   _G.CreateFrame = function() local f = own(); f.ev = {}; f.RegisterEvent = function(s, e) s.ev[e] = true end
     f.SetScript = function(s, k, fn) s[k] = fn end; frames[#frames + 1] = f; return f end
   _G.InCombatLockdown = function() return combat end
