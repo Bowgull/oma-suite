@@ -1,0 +1,233 @@
+-- Offline tests for OmaMap:  luajit tests/run.lua   (from the OmaMap folder)
+-- The game's frames are fakes that record every call made on them, so a test fails if OmaMap ever sets something on
+-- a game frame other than the one accepted change (the minimap's mask).
+local tests, calls = {}, {}
+local function recorder(name, getters)
+  return setmetatable({}, { __index = function(_, k)
+    if getters and getters[k] then return getters[k] end
+    if k:match('^Is') or k:match('^Get') then return function() return nil end end   -- reads are fine
+    return function(_, ...) calls[#calls + 1] = name .. ':' .. k; return nil end
+  end })
+end
+local function own(extra)                              -- our own widgets (and other add-ons' buttons): accept anything
+  local o = { pts = {}, children = {}, text = '', size = 10 }
+  for k, v in pairs(extra or {}) do o[k] = v end
+  return setmetatable(o, { __index = function(t, k)
+    if k == 'SetPoint' then return function(_, ...) t.pts[#t.pts + 1] = { ... } end end
+    if k == 'ClearAllPoints' then return function() t.pts = {} end end
+    if k:match('^Create') then return function() local c = own(); t.children[#t.children + 1] = c; return c end end
+    if k == 'IsPlaying' then return function() return t.playing end end
+    if k == 'Play' then return function() t.playing = true end end
+    if k == 'Stop' then return function() t.playing = false end end
+    if k == 'Show' then return function() t.shown = true end end
+    if k == 'Hide' then return function() t.shown = false end end
+    if k == 'IsShown' then return function() return t.shown == true end end
+    if k == 'SetTexCoord' then return function(_, ...) t.coords = { ... } end end
+    if k == 'SetSize' then return function(_, w, h) t.w, t.h = w, h end end
+    if k == 'SetAlpha' then return function(_, a) t.alpha = a end end
+    if k == 'SetScript' then return function(_, n, fn) t[n] = fn end end
+    if k == 'SetWidth' then return function(_, w) t.w = w end end
+    if k == 'SetText' then return function(_, s) t.text = s end end
+    if k == 'SetFont' then return function(_, _, s) t.size = s; return true end end
+    if k == 'GetStringWidth' then return function() return #t.text * t.size * (TEST_WIDE and 0.9 or 0.45) end end
+    if k == 'GetName' then return function() return t.name end end
+    return function() end
+  end })
+end
+local frames, hooks, combat, timers, W, kids
+local function world(opts)
+  opts = opts or {}
+  calls, frames, hooks, combat, timers, kids = {}, {}, {}, false, {}, {}
+  _G.Minimap = recorder('Minimap', { GetWidth = function() return 198 end, GetFrameLevel = function() return 3 end,
+    GetTop = function() return 1033 end, GetEffectiveScale = function() return 1 end,
+    GetChildren = function() return unpack(kids) end,
+    HookScript = function(_, e, fn) hooks['Minimap.' .. e] = fn end })
+  _G.UIParent = { GetTop = function() return 1080 end, GetEffectiveScale = function() return 1 end }
+  _G.MinimapCompassTexture = recorder('MinimapCompassTexture')
+  _G.GameTimeFrame = recorder('GameTimeFrame')
+  _G.AddonCompartmentFrame = recorder('AddonCompartmentFrame')
+  _G.TimeManagerClockButton = opts.noClock and nil or recorder('TimeManagerClockButton')
+  _G.MinimapCluster = { UpdateMinimapConfig = function() end, DielFrame = recorder('DielFrame'),
+    ZoneTextButton = recorder('ZoneTextButton'), Tracking = recorder('Tracking'),
+    MinimapContainer = { PlayerCoords = recorder('PlayerCoords') }, IndicatorFrame = { MailFrame = recorder('MailFrame') } }
+  W = { zone = 'Ruins of Lordaeron', day = true, now = { hour = 14, min = 7 } }
+  _G.GetMinimapZoneText = function() return W.zone end
+  _G.C_DateAndTime = { IsDayTime = function() return W.day end }
+  _G.date = function(f) if f == '*t' then return W.now end; if f == '%H' then return tostring(W.now.hour) end; return '2026-11-28 12:00' end
+  _G.print = function(s) W.printed = (W.printed or '') .. s .. '\n' end
+  _G.SlashCmdList = {}
+  _G.CreateFrame = function() local f = own(); f.ev = {}; f.RegisterEvent = function(s, e) s.ev[e] = true end
+    f.SetScript = function(s, k, fn) s[k] = fn end; frames[#frames + 1] = f; return f end
+  _G.InCombatLockdown = function() return combat end
+  _G.hooksecurefunc = function(t, name, fn) hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end
+  _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function(_, fn) W.tick = fn; return {} end }
+  _G.GetMinimapShape = nil; _G.issecretvalue = nil; _G.OmaMap = nil; _G.OmaMapDB = nil
+  _G.LeaPlusDB = opts.lea; _G.BetterBlizzFramesDB = opts.bbf
+  dofile('OmaMap.lua')
+end
+local function fire(e, arg) for _, f in ipairs(frames) do if f.ev[e] and f.OnEvent then f:OnEvent(e, arg) end end end
+local function ok(v, m) if not v then error(m or 'expected true', 2) end end
+local function eq(a, b, m) if a ~= b then error((m or '') .. ': expected ' .. tostring(b) .. ', got ' .. tostring(a), 2) end end
+local function near(a, b, m) if math.abs(a - b) > 0.01 then error((m or '') .. ': expected ' .. b .. ', got ' .. a, 2) end end
+local function only(allowed)
+  for _, c in ipairs(calls) do if not allowed[c] then error('touched a game frame: ' .. c, 2) end end
+end
+local function faded(region) return OmaMap.fades[region] ~= nil end
+local S = 198 / 556
+
+tests['login: art placed to the mockup, square mask, game pieces faded by our animations only, mail icon kept'] = function()
+  world(); fire('PLAYER_LOGIN')
+  local p = OmaMap.base.pts[1]
+  eq(p[1], 'TOPLEFT'); near(p[4], -70 * S, 'frame starts 70 art px left of the map'); near(p[5], 66 * S, 'and 66 above')
+  near(OmaMap.base.w, 708 * S, 'width'); near(OmaMap.base.h, 708 * S, 'height')
+  eq(OmaMap.masked, true, 'mask set')
+  local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
+  eq(n, 8, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock and the 7 menu')
+  ok(faded(TimeManagerClockButton), 'game clock faded'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'mail icon kept')
+  only({ ['Minimap:SetMaskTexture'] = true })
+  eq(GetMinimapShape(), 'SQUARE', 'pins and buttons told the shape')
+end
+tests['the game clock loads later: faded when Blizzard_TimeManager loads'] = function()
+  world({ noClock = true }); fire('PLAYER_LOGIN')
+  _G.TimeManagerClockButton = recorder('TimeManagerClockButton'); fire('ADDON_LOADED', 'Blizzard_TimeManager')
+  ok(faded(TimeManagerClockButton), 'faded on load'); only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['combat: the mask waits until the fight is over'] = function()
+  world(); combat = true; fire('PLAYER_LOGIN')
+  eq(OmaMap.masked, false, 'not in combat'); only({})
+  combat = false; fire('PLAYER_REGEN_ENABLED'); eq(OmaMap.masked, true, 'after the fight')
+end
+tests['the game resets its minimap: shape and fades come back, nothing else touched'] = function()
+  world(); fire('PLAYER_LOGIN'); calls = {}; OmaMap.masked = false
+  hooks['Cluster.UpdateMinimapConfig'](); for _, t in ipairs(timers) do t() end
+  eq(OmaMap.masked, true, 'mask again'); only({ ['Minimap:SetMaskTexture'] = true })
+  hooks['Minimap.OnSizeChanged'](); hooks['Minimap.OnShow'](); only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['another add-on already says the shape: left alone'] = function()
+  calls = {}; local mine = function() return 'ROUND' end
+  world(); _G.GetMinimapShape = mine; dofile('OmaMap.lua'); eq(GetMinimapShape, mine, 'kept')
+end
+tests['clock: 12-hour, no AM/PM, blank first card under 10'] = function()
+  world()
+  local function d(h, m) return table.concat({ OmaMap.digits(h, m) }, ',') end
+  eq(d(0, 5), '1,2,0,5', 'midnight is 12'); eq(d(9, 41), '10,9,4,1', '9:41, first card blank')
+  eq(d(12, 0), '1,2,0,0', 'noon'); eq(d(13, 0), '10,1,0,0', '1:00'); eq(d(23, 59), '1,1,5,9', '11:59')
+end
+tests['clock: changes on the minute only, day row by day and night row at night'] = function()
+  world(); fire('PLAYER_LOGIN')
+  local c = OmaMap.cards[2].coords
+  near(c[1], 2 * 56 / 1024, 'the 2 of 2:07'); eq(c[3], 0, 'day row')
+  OmaMap.cards[2].coords = nil; W.tick(); eq(rawget(OmaMap.cards[2], 'coords'), nil, 'same minute: nothing redrawn')
+  W.now = { hour = 14, min = 8 }; W.tick(); near(OmaMap.cards[4].coords[1], 8 * 56 / 1024, 'next minute')
+  fire('DIEL_CYCLE_CHANGED', false); near(OmaMap.cards[4].coords[3], 82 / 256, 'night row'); eq(OmaMap.night, true)
+  near(OmaMap.front[1].coords[3], 256 / 512, 'night glass')
+  fire('DIEL_CYCLE_CHANGED', true); eq(OmaMap.cards[4].coords[3], 0, 'day again')
+end
+tests['name: the plaque fits the name; a short name gets a short plaque, the longest shrinks a little and fits'] = function()
+  world(); fire('PLAYER_LOGIN')
+  near(OmaMap.nameSize, OmaMap.snap(38 * S), 'design size, on whole pixels'); local p = OmaMap.onePixel(); near(OmaMap.nameSize / p, math.floor(OmaMap.nameSize / p + 0.5), 'a whole number of pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  local function plaqueW() return OmaMap.pw end
+  local ruins = plaqueW(); ok(ruins > 120 and ruins < 568, 'between the limits: ' .. ruins)
+  W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  eq(OmaMap.name.text, 'Brill'); ok(plaqueW() < ruins - 100, 'Brill gets a much shorter plaque: ' .. plaqueW()); ok(plaqueW() >= 120, 'never under its floor')
+  W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  ok(OmaMap.name:GetStringWidth() <= (568 - 40 + 6) * S + 0.01, 'fits its plaque'); ok(OmaMap.nameSize >= 38 * S * 0.77, 'never below ~80 %'); ok(plaqueW() <= 568, 'never wider than the rail allows')
+  _G.TEST_WIDE = true; W.zone = 'Shrine of the Dormant Flame'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; _G.TEST_WIDE = nil
+  ok(OmaMap.nameSize < 38 * S, 'a name too wide for the rail shrinks')
+end
+tests['motion: settle 0.4 s, old name out fast, spring with no overshoot, new name in soft, then everything stops'] = function()
+  world(); fire('PLAYER_LOGIN'); local start = OmaMap.pw
+  W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED')
+  local f = OmaMap.face; local t, maxw, nameAt, outAt = 0, 0, nil, nil
+  for _ = 1, 90 do
+    f.OnUpdate(f, 1 / 30); t = t + 1 / 30
+    if OmaMap.name.text == 'Ruins of Lordaeron' and t < 0.39 then ok(OmaMap.motion.phase == 'settle', 'waits for the zone to settle') end
+    if not outAt and OmaMap.motion.phase == 'move' then outAt = t end
+    if not nameAt and OmaMap.motion.phase == 'in' then nameAt = t end
+    maxw = math.max(maxw, OmaMap.pw)
+    if not rawget(f, 'OnUpdate') then break end
+  end
+  ok(outAt and outAt > 0.4 and outAt < 0.6, 'old name gone 0.4 + 0.12 s after the change: ' .. tostring(outAt))
+  ok(nameAt and nameAt - outAt < 0.5, 'new name arrives once the plaque is nearly there: ' .. tostring(nameAt))
+  ok(maxw <= OmaMap.motion.target + 0.01, 'no overshoot (' .. maxw .. ' vs ' .. OmaMap.motion.target .. ')')
+  eq(rawget(f, 'OnUpdate'), nil, 'nothing runs when still'); eq(OmaMap.motion.phase, 'still'); ok(t < 1.6, 'all done in ' .. t .. ' s')
+end
+tests['motion: a zone that flickers back during the settle does nothing; a new zone mid-glide keeps the speed'] = function()
+  world(); fire('PLAYER_LOGIN')
+  W.zone = 'Brill'; fire('ZONE_CHANGED'); OmaMap.face.OnUpdate(OmaMap.face, 0.1)
+  W.zone = 'Ruins of Lordaeron'; fire('ZONE_CHANGED'); eq(OmaMap.motion.phase, 'still', 'flickered back: nothing moves'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 17 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  eq(OmaMap.motion.phase, 'move'); local v = OmaMap.motion.v; ok(v < 0, 'shrinking')
+  W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); eq(OmaMap.motion.v, v, 'speed kept: no jump')
+  for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; eq(OmaMap.name.text, 'Venture Co. Operations Center')
+end
+tests['name: shaded in five bands, bright to dark, each clipping the same text; cut and glint one screen pixel off'] = function()
+  world(); fire('PLAYER_LOGIN')
+  eq(#OmaMap.bands, 5)
+  for _, b in ipairs(OmaMap.bands) do eq(b.fs.text, 'Ruins of Lordaeron', 'same text in every band') end
+  local p = OmaMap.onePixel(); local c = OmaMap.cut.pts[1]; eq(c[4], 0); near(c[5], -p, 'cut one pixel below')
+  local g = OmaMap.glint.pts[1]; near(g[4], -p); near(g[5], p, 'glint one pixel up-left')
+  local prevBottom
+  for i, b in ipairs(OmaMap.bands) do
+    local tl, br = b.clip.pts[1], b.clip.pts[2]
+    if prevBottom then near(tl[5], prevBottom, 'band ' .. i .. ' starts where the last ended') end
+    prevBottom = br[5]
+  end
+end
+tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
+  world()
+  local details = own({ name = 'LibDBIcon10_Details', shown = true })
+  local doomed = own({ name = 'OmaDoomedMinimapButton', shown = true })
+  local pin = own({ name = 'PolestarPin12', shown = true })
+  kids = { details, doomed, pin, recorder('MinimapZoomIn', { GetName = function() return 'MinimapZoomIn' end,
+    IsForbidden = function() return false end }) }
+  fire('PLAYER_LOGIN')
+  eq(details.shown, false, 'Details button hidden'); eq(doomed.shown, false, 'OmaDoomed button hidden'); eq(pin.shown, true, 'pins left alone')
+  ok(OmaMapDB.hidden['LibDBIcon10_Details'], 'logged'); only({ ['Minimap:SetMaskTexture'] = true })
+  details.shown = true; W.printed = ''
+  for _ = 1, 5 do W.tick() end
+  eq(details.shown, false, 'came back, hidden again'); eq(W.printed, '', 'logged only once')
+end
+tests['stand down: Leatrix "Enhance minimap" on means no mask, no fades, no art'] = function()
+  world({ lea = { MinimapModder = 'On' } }); fire('PLAYER_LOGIN')
+  eq(OmaMap.masked, false); eq(next(OmaMap.fades), nil); eq(OmaMap.frame.shown, false); ok(OmaMap.down)
+  fire('PLAYER_ENTERING_WORLD'); eq(OmaMap.masked, false, 'stays down'); only({})
+end
+tests['stand down: BetterBlizzFrames classic minimap on'] = function()
+  world({ bbf = { classicMinimap = true } }); fire('PLAYER_LOGIN'); ok(OmaMap.down); eq(OmaMap.masked, false); only({})
+end
+tests['BetterBlizzFrames with its minimap options off: OmaMap runs'] = function()
+  world({ bbf = { classicMinimap = false, playerAuraFiltering = true } }); fire('PLAYER_LOGIN'); eq(OmaMap.down, nil); eq(OmaMap.masked, true)
+end
+tests['clock: three cards for 1-9 o\'clock, four for 10-12; housing and window grow smoothly, then shrink back'] = function()
+  world(); W.now = { hour = 9, min = 59 }; fire('PLAYER_LOGIN')
+  eq(OmaMap.grow, 0, '9:59 starts at three cards'); eq(OmaMap.cards[1].alpha, 0, 'tens card hidden')
+  near(OmaMap.housing[2].w, (380 - 56 - 320) * S, 'housing middle at its 3-card width')
+  W.now = { hour = 10, min = 0 }; W.tick()
+  ok(rawget(OmaMap.face, 'OnUpdate'), 'animating'); eq(OmaMap.grow, 0, 'starts where it was')
+  OmaMap.face.OnUpdate(OmaMap.face, 0.05); OmaMap.face.OnUpdate(OmaMap.face, 0.05); OmaMap.face.OnUpdate(OmaMap.face, 0.05)
+  ok(OmaMap.grow > 0.5 and OmaMap.grow < 1, 'eases out: past halfway early (' .. OmaMap.grow .. ')')
+  for _ = 1, 10 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end; eq(OmaMap.grow, 1); eq(rawget(OmaMap.face, 'OnUpdate'), nil, 'stops when there')
+  near(OmaMap.housing[2].w, (380 - 320) * S, 'housing at 4 cards'); eq(OmaMap.cards[1].alpha, 1)
+  local x4 = OmaMap.cardX(4); near((x4[1] + x4[5] + 48) / 2, 278, 'centred on the map')
+  W.now = { hour = 13, min = 0 }; W.tick(); for _ = 1, 8 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end; eq(OmaMap.grow, 0, '1:00 back to three in 0.3 s')
+end
+tests['buff tooltip: the new-buff tooltip goes under the clock, right edges level with the wood'] = function()
+  world(); local tip = own(); _G.BuffFrameTooltip = tip
+  local hooked; _G.hooksecurefunc = function(t, name, fn) if t == tip then hooked = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN'); ok(hooked, 'hooked SetOwner')
+  hooked(tip); local p = tip.pts[#tip.pts]
+  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(733 + 24) * S, 'under the apron')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
+  world(); fire('PLAYER_LOGIN')
+  near(OmaMap.bottom, 47 + (655 + 10 + 68) * S, 'map top 47 + apron')
+end
+local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
+local pass, fail = 0, 0
+for _, n in ipairs(names) do
+  local good, err = pcall(tests[n])
+  if good then pass = pass + 1; io.write('ok   ', n, '\n') else fail = fail + 1; io.write('FAIL ', n, '\n  ', tostring(err), '\n') end
+end
+io.write(('%d passed, %d failed\n'):format(pass, fail)); os.exit(fail == 0 and 0 or 1)
