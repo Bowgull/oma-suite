@@ -17,16 +17,27 @@ local function own()                                   -- our own widgets: accep
     if k == 'IsPlaying' then return function() return t.playing end end
     if k == 'Play' then return function() t.playing = true end end
     if k == 'Stop' then return function() t.playing = false end end
+    if k == 'Show' then return function() t.shown = true end end
+    if k == 'Hide' then return function() t.shown = false end end
+    if k == 'IsShown' then return function() return t.shown == true end end
     return function() end
   end })
 end
-local frames, hooks, combat, timers
+local frames, hooks, combat, timers, W
 local function world()
   calls, frames, hooks, combat, timers = {}, {}, {}, false, {}
   _G.Minimap = recorder('Minimap', { GetWidth = function() return 198 end, GetFrameLevel = function() return 3 end,
     HookScript = function(_, e, fn) hooks['Minimap.' .. e] = fn end })
   _G.MinimapCompassTexture = recorder('MinimapCompassTexture')
-  _G.MinimapCluster = { UpdateMinimapConfig = function() end }
+  _G.GameTimeFrame = recorder('GameTimeFrame')
+  _G.MinimapCluster = { UpdateMinimapConfig = function() end, DielFrame = recorder('DielFrame'),
+    ZoneTextButton = recorder('ZoneTextButton'), Tracking = recorder('Tracking'),
+    MinimapContainer = { PlayerCoords = recorder('PlayerCoords') }, IndicatorFrame = { MailFrame = recorder('MailFrame') } }
+  _G.GetMinimapZoneText = function() return 'Ruins of Lordaeron' end
+  _G.C_PvP = { GetZonePVPInfo = function() return 'friendly' end }
+  _G.HasNewMail = function() return W.mail end
+  _G.C_DateAndTime = { IsDayTime = function() return W.day end }
+  W = { mail = false, day = true }
   _G.CreateFrame = function() local f = own(); f.ev = {}; f.RegisterEvent = function(s, e) s.ev[e] = true end
     f.SetScript = function(s, k, fn) s[k] = fn end; frames[#frames + 1] = f; return f end
   _G.InCombatLockdown = function() return combat end
@@ -41,11 +52,13 @@ local function only(allowed)
   for _, c in ipairs(calls) do if not allowed[c] then error('touched a game frame: ' .. c, 2) end end
 end
 
-tests['login: wood band is a thirtieth of the map on every side, mask set, ring faded by our animation only'] = function()
+tests['login: wood band is two thirtieths of the map on every side, mask set, seven game pieces faded by our animations only'] = function()
   world(); fire('PLAYER_LOGIN')
   local w = OmaMap.wood.pts
-  eq(#w, 2, 'two anchors'); eq(w[1][4], -198 / 30, 'left'); eq(w[1][5], 198 / 30, 'top'); eq(w[2][4], 198 / 30, 'right')
-  eq(OmaMap.masked, true, 'mask set'); eq(OmaMap.faded, true, 'ring faded')
+  eq(#w, 2, 'two anchors'); eq(w[1][4], -198 * 2 / 30, 'left'); eq(w[1][5], 198 * 2 / 30, 'top'); eq(w[2][4], 198 * 2 / 30, 'right')
+  eq(OmaMap.masked, true, 'mask set')
+  local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
+  eq(n, 7, 'ring, sun, coordinates, zone bar, tracking, calendar and the game mail icon faded by our animations')
   only({ ['Minimap:SetMaskTexture'] = true })
   eq(GetMinimapShape(), 'SQUARE', 'pins and buttons told the shape')
 end
@@ -65,6 +78,11 @@ tests['another add-on already says the shape: left alone'] = function()
   world(); _G.GetMinimapShape = mine; dofile('OmaMap.lua'); eq(GetMinimapShape, mine, 'kept')
 end
 
+tests['mail: the letter shows and breathes only while mail waits'] = function()
+  world(); fire('PLAYER_LOGIN'); eq(OmaMap.mail.shown, false, 'hidden at first')
+  W.mail = true; fire('UPDATE_PENDING_MAIL'); eq(OmaMap.breathe.playing, true, 'breathing')
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); eq(OmaMap.breathe.playing, false, 'stopped'); only({ ['Minimap:SetMaskTexture'] = true })
+end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
 for _, n in ipairs(names) do
