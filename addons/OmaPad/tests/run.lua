@@ -620,24 +620,35 @@ local function scenicWorld()
   local function rec(name) return setmetatable({ name = name }, { __index = function(_, k) return function(_, ...) calls[#calls + 1] = name .. ':' .. k .. ':' .. tostring((...)) end end }) end
   _G.UIParent, _G.MinimapCluster = rec('UIParent'), rec('MinimapCluster')
   _G.UnitExists = function() return w.target end
-  local group = { playing = false, anims = {} }
-  function group:CreateAnimation() local an = {}; group.anims[#group.anims + 1] = an
-    return setmetatable(an, { __index = function(_, k)
-      if k == 'SetTarget' then return function(_, t) an.target = t end end
-      if k == 'SetFromAlpha' then return function(_, v) an.from = v end end
-      if k == 'SetToAlpha' then return function(_, v) an.to = v end end
-      return function() end end }) end
-  function group:Play() self.playing = true end
-  function group:Stop() self.playing = false end
-  rawset(OmaPadScenic.drv, 'CreateAnimationGroup', function() return group end)
+  local groups = {}
+  local function newGroup()
+    local group = { playing = false, anims = {} }
+    function group:CreateAnimation() local an = {}; group.anims[#group.anims + 1] = an
+      return setmetatable(an, { __index = function(_, k)
+        if k == 'SetTarget' then return function(_, t) an.target = t end end
+        if k == 'SetFromAlpha' then return function(_, v) an.from = v end end
+        if k == 'SetToAlpha' then return function(_, v) an.to = v end end
+        if k == 'SetDuration' then return function(_, v) an.dur = v end end
+        return function() end end }) end
+    function group:SetToFinalAlpha(v) self.final = v end
+    function group:Play() self.playing = true end
+    function group:Stop() self.playing = false end
+    groups[#groups + 1] = group; return group
+  end
+  rawset(OmaPadScenic.drv, 'CreateAnimationGroup', newGroup)
+  local group = setmetatable({}, { __index = function(_, k) return groups[1] and groups[1][k] end })
   w.calls, w.group = calls, group
-  w.on = function() return group.playing end
+  w.groups = groups
+  w.on = function() return OmaPadScenic.on and groups[1] and groups[1].playing end
   return w
 end
-tests['scenic: one animation holds the whole screen at 0, the minimap ignores it; nothing else set on game frames'] = function()
+tests['scenic: one short animation takes the whole screen to 0 and it stays there, the minimap ignores it; nothing else set on game frames'] = function()
   local w = scenicWorld()
-  pad('scenic'); ok(w.on(), 'held'); eq(#w.group.anims, 1, 'one animation'); eq(w.group.anims[1].target, UIParent); eq(w.group.anims[1].to, 0)
-  pad('scenic'); ok(not w.on(), 'back')
+  pad('scenic'); ok(w.on(), 'held')
+  local hide, show = w.groups[1], w.groups[2]
+  eq(#hide.anims, 1, 'one animation'); eq(hide.anims[1].target, UIParent); eq(hide.anims[1].to, 0)
+  eq(hide.final, true, 'stays at 0 by itself, no per-frame work'); ok(hide.anims[1].dur <= 0.1, 'a snap, not a 24-hour loop')
+  pad('scenic'); ok(not w.on(), 'back'); eq(show.playing, true, 'the show snap plays'); eq(show.anims[1].to, 1); eq(show.final, true)
   eq(table.concat(w.calls, ' '), 'MinimapCluster:SetIgnoreParentAlpha:true MinimapCluster:SetIgnoreParentAlpha:false', 'only the minimap flag, set and put back')
 end
 tests['scenic: danger brings it back; clearing a target does not'] = function()
