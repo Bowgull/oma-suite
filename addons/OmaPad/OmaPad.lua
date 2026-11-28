@@ -1581,11 +1581,13 @@ end
 -- Names over heads, chat bubbles and damage numbers are drawn in the world, not on UIParent: they stay.
 local Scenic = { on = false, a = 1 }
 OmaPadScenic = Scenic
+local leftovers
 local scenicDrv = CreateFrame('Frame'); Scenic.drv = scenicDrv
 local function scenicApply(a)
   Scenic.a = a
   local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
   if ui and ui.SetAlpha then ui:SetAlpha(a) end
+  leftovers(a)
   if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
 end
 -- frame times around a switch: /omapad scenicprobe on (prints worst and average after each switch)
@@ -1603,6 +1605,32 @@ local function probe(on)
       say(('scenic %s: worst frame %d ms, average %.0f ms over 90 frames'):format(on and 'in' or 'out', worst, sum / n))
     end
   end)
+end
+-- Pieces that ignore UIParent's alpha would stay on screen in scenic. Found 2026-11-28 in a party: a black bar where
+-- the party frames are. BetterBlizzFrames' "party frame range fade" with "solid background" makes each
+-- CompactPartyFrameMemberN.background ignore its parent's alpha and keeps setting its alpha back to 1. While scenic is
+-- on they follow the fade too; their own setting is untouched and comes back as it was.
+local LEFTOVERS = { 'CompactPartyFrameMember1', 'CompactPartyFrameMember2', 'CompactPartyFrameMember3',
+  'CompactPartyFrameMember4', 'CompactPartyFrameMember5', 'CompactPlayerFrame' }
+local held = {}
+function leftovers(a)
+  for _, n in ipairs(LEFTOVERS) do
+    local f = rawget(_G, n); local bg = f and f.background
+    if bg and bg.IsIgnoringParentAlpha then
+      pcall(function()
+        if a < 1 and bg:IsIgnoringParentAlpha() then
+          held[bg] = true
+          if not Scenic.hooked then Scenic.hooked = {} end
+          if not Scenic.hooked[bg] and hooksecurefunc then
+            Scenic.hooked[bg] = true
+            hooksecurefunc(bg, 'SetAlpha', function(self) if Scenic.on and held[self] and not Scenic.setting then Scenic.setting = true; self:SetAlpha(Scenic.a); Scenic.setting = false end end)
+          end
+        end
+        if held[bg] then Scenic.setting = true; bg:SetAlpha(a); Scenic.setting = false end
+        if a >= 1 then held[bg] = nil end
+      end)
+    end
+  end
 end
 function Scenic.set(on)
   if on == Scenic.on then return end

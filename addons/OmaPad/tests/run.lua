@@ -631,6 +631,17 @@ tests['scenic: the spyglass fades everything but the minimap, and back'] = funct
   w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
   pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
 end
+tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) fades with it and comes back as it was'] = function()
+  local w = scenicWorld()
+  local bg = { a = 1, ign = true }; function bg:IsIgnoringParentAlpha() return self.ign end
+  local hooksFn; _G.hooksecurefunc = function(t, name, fn) if t == bg and name == 'SetAlpha' then hooksFn = fn end end
+  function bg:SetAlpha(v) self.a = v; if hooksFn then hooksFn(self, v) end end
+  _G.CompactPartyFrameMember1 = { background = bg }
+  pad('scenic'); w.tick(1); eq(bg.a, 0, 'faded with the screen')
+  bg:SetAlpha(1); eq(bg.a, 0, 'BetterBlizzFrames setting it back is undone while scenic is on')
+  pad('scenic'); w.tick(1); eq(bg.a, 1, 'back'); bg:SetAlpha(1); eq(bg.a, 1, 'its own setting works again')
+  _G.CompactPartyFrameMember1 = nil
+end
 tests['scenic: danger brings it back; clearing a target does not'] = function()
   local w = scenicWorld()
   pad('scenic'); w.tick(1)
