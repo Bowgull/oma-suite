@@ -10,8 +10,11 @@
 --   /omroute          where the route stands
 --   /omroute next     skip the current dungeon
 --   /omroute back     go back one
+--   /omroute hearth on|off   keep the Hearthstone where it is (on by default): a "Set your home to" goal on
+--                     Polestar's open step is ticked done, once, with a chat line. Nothing is bound.
 -- Uses only Polestar's public tables: Polestar.Dungeons (List, PickUp, HandIn, HandinPlan) and Polestar.Engine
--- (GetTabs, TabIds, CloseTab). Without Polestar it says so once and does nothing.
+-- (GetTabs, TabIds, CloseTab, GetGuide, GetStepIndex, GoalDone, ToggleGoal) and its message bus (Polestar.On).
+-- Without Polestar it says so once and does nothing.
 
 local ADDON = ...
 
@@ -42,6 +45,8 @@ local function db()
   t.i = t.i or 1
   t.ran = t.ran or {}
   t.log = t.log or {}
+  if t.keepHearth == nil then t.keepHearth = true end
+  if t.peopleOnly == nil then t.peopleOnly = true end
   return t
 end
 local function note(msg)
@@ -171,7 +176,95 @@ local function checkInside()
   end
 end
 
+-- Alliance (Joshua 2026-11-26, the paladin alt: quest + dungeons, "Run them"): Polestar's own "Dungeons in my route"
+-- is built but held back by its author (ns.dungeonRoute = false, Core/Init.lua: "a test turns it on with
+-- Polestar.dungeonRoute = true before login"; read at call time). Turned on here for Alliance characters only, with the
+-- setting at "run"; the Set fires Polestar's own SETTING_CHANGED so its route re-reads. Horde characters keep it off,
+-- so Bujuju's OmaRoute is unchanged.
+local function allianceDungeons()
+  local P = PS()
+  if not (P and P.Set and UnitFactionGroup and UnitFactionGroup('player') == 'Alliance') then return end
+  P.dungeonRoute = true
+  P.Set('behavior.dungeons', 'run')
+  note('Polestar dungeons in route: on, run')
+end
+
+-- Keep the Hearthstone (Joshua 2026-11-27: bound to Undercity or Orgrimmar, never "Set your home to <inn>").
+-- Polestar has no setting for it, and its goal skip only takes optional goals, so a `sethome` goal on the open
+-- step of the active guide is ticked with Polestar's own check-off (Engine.ToggleGoal, saved in its manual
+-- ticks), once per goal per session: ToggleGoal on a ticked goal would clear it, so a goal already done (bound
+-- there, or ticked) is left alone, and one the player un-ticks stays un-ticked. Nothing else is ticked, no bind
+-- is made, no innkeeper is spoken to. Later `hearth` steps cope on their own: Polestar reads a Hearthstone bound
+-- elsewhere as "travel there yourself" (Own.hearthElsewhere / Own.hearthPlan).
+local hearthTicked = {}
+local function keepHearth()
+  if not db().keepHearth then return end
+  local e = E()
+  if not (e and e.GetGuide and e.GetStepIndex and e.GoalDone and e.ToggleGoal) then return end
+  local guide, s = e.GetGuide(), e.GetStepIndex()
+  local st = guide and s and guide.steps and guide.steps[s]
+  if not (st and st.goals) then return end
+  for g, goal in ipairs(st.goals) do
+    local key = tostring(guide.id) .. ':' .. s .. ':' .. g
+    if goal.t == 'sethome' and not hearthTicked[key] and not e.GoalDone(s, g) then
+      hearthTicked[key] = true
+      if e.ToggleGoal(s, g) then
+        local inn = goal.location or goal.npcName or 'the inn'
+        local bound = GetBindLocation and GetBindLocation()
+        if not bound or bound == '' then bound = 'where it is' end
+        say(('skipped setting your hearth to %s; it stays at %s.'):format(inn, bound))
+        note('kept hearth: ticked ' .. key)
+      end
+    end
+  end
+end
+-- Polestar's target list (the names beside its target button), people only (Joshua 2026-11-27: "only target quest
+-- people, quest givers... I don't need it to target random trash mobs"). Polestar has no setting for it. Its list is
+-- built by QoL.Buttons.TargetNames(view, raw, npcs, here, cap, info), called with info = true only for the list
+-- (Buttons.lua:3643); with no kill/loot goal to name it falls back to the step's NPC goals (accept, turn in, talk,
+-- train...). So for that call the step's kill/collect/loot goals are shown to it as nothing to name, the pinned
+-- "Along the way" goals and the While you're here rows (mobs) are left out, and Polestar names the people.
+-- The step key and the target button's own targeting (other calls) are untouched.
+local MOB = { kill = true, collect = true }
+local function hidePeopleless(goals)
+  if type(goals) ~= 'table' then return goals end
+  local out = {}
+  for i, g in ipairs(goals) do
+    if type(g) == 'table' and (MOB[g.t] or (g.t == 'use' and type(g.fromNpcs) == 'table')) then out[i] = { t = 'omaroute-hidden' } else out[i] = g end
+  end
+  return out
+end
+local function peopleOnlyHook()
+  local P = PS(); local B = P and P.QoL and P.QoL.Buttons
+  if not (B and type(B.TargetNames) == 'function') or B.omaroutePeople then return end
+  local orig = B.TargetNames
+  B.omaroutePeople = true
+  B.TargetNames = function(view, raw, npcs, here, cap, info)
+    if not (info and db().peopleOnly and type(view) == 'table') then return orig(view, raw, npcs, here, cap, info) end
+    local v = {}; for k, val in pairs(view) do v[k] = val end
+    v.goals = hidePeopleless(view.goals)
+    local e = E(); local along = e and e.GetAlong
+    if along then e.GetAlong = function() return {} end end
+    local ok, a, b, c, d = pcall(orig, v, hidePeopleless(raw), true, false, cap, info)
+    if along then e.GetAlong = along end
+    if ok then return a, b, c, d end
+    return orig(view, raw, npcs, here, cap, info)
+  end
+end
+-- Polestar hands out STEP_CHANGED (a new open step, or another tab made active) while it evaluates: the tick
+-- waits for the next frame so it never re-enters that evaluation.
+local function keepHearthSoon() C_Timer.After(0, keepHearth) end
+do
+  local P = PS()
+  if P and P.On then
+    P.On('STEP_CHANGED', keepHearthSoon)
+    P.On('GUIDE_CHANGED', keepHearthSoon)
+  end
+  peopleOnlyHook()
+end
+
 local f = CreateFrame('Frame')
+f:RegisterEvent('PLAYER_LOGIN')
 f:RegisterEvent('PLAYER_ENTERING_WORLD')
 f:RegisterEvent('ZONE_CHANGED_NEW_AREA')
 f:RegisterEvent('QUEST_TURNED_IN')
@@ -179,14 +272,36 @@ f:RegisterEvent('PLAYER_LEVEL_UP')
 f:RegisterEvent('PLAYER_REGEN_ENABLED')
 local warned = false
 f:SetScript('OnEvent', function(_, ev)
+  if ev == 'PLAYER_LOGIN' then allianceDungeons(); return end
   if not D() then
     if not warned and ev == 'PLAYER_ENTERING_WORLD' then warned = true; C_Timer.After(10, function() if not D() then say('Polestar is not loaded, so there is no route.') end end) end
     return
   end
   checkInside()
   local wait = ev == 'PLAYER_ENTERING_WORLD' and 8 or 2 -- Polestar builds its tabs after login
-  C_Timer.After(wait, function() checkInside(); step(ev) end)
+  C_Timer.After(wait, function() checkInside(); step(ev); keepHearth(); peopleOnlyHook() end)
 end)
+
+-- "Add to Polestar" from the phone (sheet omashu/remote/27, 2026-11-27): /omq <questId> asks Polestar to build its
+-- own guide to that quest in a new tab (Polestar.Lookup.Guide, Lookup/Guide.lua: quests needed first, the giver,
+-- accept, objectives, hand in). The main route stays as it is. Says why when Polestar can't.
+local OMQ_WHY = { tabs = 'Polestar has too many tabs open: close one and tap again.', disabled = 'Polestar\'s Lookup is off.',
+  missing = 'Polestar\'s quest data isn\'t loaded.', combat = 'in a fight: tap again after it.', noguide = 'Polestar has no route to that quest.' }
+SLASH_OMQ1 = '/omq'
+SlashCmdList.OMQ = function(msg)
+  local id = tonumber((msg or ''):match('^%s*(%d+)%s*$'))
+  local P = PS(); local L = P and P.Lookup
+  if not id then say('/omq needs a quest number.'); return end
+  if not (L and L.Guide) then say('Polestar isn\'t ready.'); return end
+  if InCombatLockdown() then say(OMQ_WHY.combat); return end
+  local ok, gid, why = pcall(L.Guide, 'quest', id)
+  if ok and gid then
+    local name = C_QuestLog and C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+    say(('added to Polestar: %s (new tab).'):format(name or ('quest ' .. id)))
+  else
+    say(OMQ_WHY[ok and why or ''] or ('Polestar couldn\'t add quest ' .. id .. (ok and why and (': ' .. tostring(why)) or '') .. '.'))
+  end
+end
 
 SLASH_OMAROUTE1 = '/omroute'
 SlashCmdList.OMAROUTE = function(msg)
@@ -198,6 +313,15 @@ SlashCmdList.OMAROUTE = function(msg)
       for _, id in ipairs({ 'lookup/handin/' .. cur.key, 'lookup/pickup/' .. cur.key }) do local ix = tabIndex(id); if ix then e.CloseTab(ix, true) end end
     end
     note('skipped ' .. (cur and cur.key or '?')); t.i = t.i + 1; t.announced = nil; step('skip')
+  elseif msg == 'hearth on' or msg == 'hearth off' then
+    t.keepHearth = msg == 'hearth on'
+    say(t.keepHearth and 'keeping your Hearthstone where it is: "Set your home" steps are ticked for you.' or 'Polestar\'s "Set your home" steps are left to you.')
+    if t.keepHearth then keepHearth() end
+  elseif msg == 'hearth' then
+    say('keep hearth is ' .. (t.keepHearth and 'on' or 'off') .. ' (/omroute hearth on|off).')
+  elseif msg == 'targets people' or msg == 'targets all' then
+    t.peopleOnly = msg == 'targets people'
+    say(t.peopleOnly and "Polestar's target list: people you need only (quest givers, hand-ins, talk)." or "Polestar's target list: everything, mobs too.")
   elseif msg == 'back' then t.i = math.max(1, t.i - 1); t.announced = nil; step('back')
   else
     local cur, i, n = current()

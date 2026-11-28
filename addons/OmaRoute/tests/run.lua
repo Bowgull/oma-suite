@@ -13,6 +13,8 @@ local function world(level)
   _G.GetInstanceInfo = function() return 'x', W.inst[2], 0, '', 5, 0, false, W.inst[1] end
   _G.CreateFrame = function() local fr = {}; function fr:RegisterEvent() end; function fr:SetScript(_, fn) W.events = fn end; return fr end
   _G.SlashCmdList = {}
+  _G.GetBindLocation = function() return W.bind end
+  W.bind = 'Undercity'
   local list = {
     { key = 'excavation-site-wetlands', name = 'Excavation Site: Wetlands', minLevel = 26, maxLevel = 33, map = 2998 },
     { key = 'city-of-dalaran', name = 'City of Dalaran', minLevel = 28, maxLevel = 35, map = 2959 },
@@ -24,6 +26,8 @@ local function world(level)
   }
   local function open(id, title) W.tabs[#W.tabs + 1] = { guideId = id, title = title }; return id end
   _G.Polestar = {
+    settings = {},
+    Set = function(k, v) _G.Polestar.settings[k] = v end,
     Dungeons = {
       List = function() return list end,
       PickUp = function(k) return open('lookup/pickup/' .. k, k .. ': pick up') end,
@@ -34,16 +38,48 @@ local function world(level)
       GetTabs = function() return W.tabs end,
       TabIds = function() local o = {}; for _, t in ipairs(W.tabs) do o[t.guideId] = true end; return o end,
       CloseTab = function(i) table.remove(W.tabs, i) end,
+      -- The open guide and step, and Polestar's check-off (a second toggle clears a tick, as Polestar's does).
+      GetGuide = function() return W.guide end,
+      GetStepIndex = function() return W.step end,
+      GoalDone = function(s, g) return W.manual[s .. ':' .. g] == 'tick' or (W.guide.steps[s].goals[g].done == true) end,
+      ToggleGoal = function(s, g)
+        local k = s .. ':' .. g
+        W.toggles = W.toggles + 1
+        if W.manual[k] then W.manual[k] = nil else W.manual[k] = 'tick' end
+        return true
+      end,
     },
+    On = function(msg, fn) W.bus[msg] = W.bus[msg] or {}; table.insert(W.bus[msg], fn) end,
+    QoL = { Buttons = { TargetNames = function(view, raw, npcs, here, cap, info)
+      W.tn = { view = view, raw = raw, npcs = npcs, here = here, cap = cap, info = info, along = #_G.Polestar.Engine.GetAlong() }
+      return { 'x' }, {}, {}, {} end } },
   }
+  _G.Polestar.Engine.GetAlong = function() return { { goals = { { t = 'kill' } } } } end
+  W.bus, W.manual, W.toggles, W.step = {}, {}, 0, 1
+  W.guide = nil -- no guide open unless a test opens one (hills())
   dofile('OmaRoute.lua')
 end
+local function hills()
+  W.guide = { id = 'h/hills30', steps = {
+    { goals = { { t = 'goto' }, { t = 'sethome', location = 'Tarren Mill', npcName = 'Innkeeper Shay' }, { t = 'accept', quest = 1 } } },
+    { goals = { { t = 'talk' }, { t = 'hearth', location = 'Tarren Mill' } } },
+  } }
+end
 local function fire(ev) W.events(nil, ev); local t = W.timers; W.timers = {}; for _, fn in ipairs(t) do fn() end end
+local function bus(msg, ...) for _, fn in ipairs(W.bus[msg] or {}) do fn(...) end; local t = W.timers; W.timers = {}; for _, fn in ipairs(t) do fn() end end
+local function saidHas(text) for _, m in ipairs(W.said) do if m:find(text, 1, true) then return true end end end
 local function has(id) for _, t in ipairs(W.tabs) do if t.guideId == id then return true end end end
 local function eq(a, b, m) if a ~= b then error((m or 'eq') .. ': expected ' .. tostring(b) .. ', got ' .. tostring(a), 2) end end
 local function ok(v, m) if not v then error(m or 'expected true', 2) end end
 
 local tests = {}
+tests['Alliance: Polestar dungeons in route switched on at Run them; Horde left off'] = function()
+  world(1); W.faction = 'Alliance'; fire('PLAYER_LOGIN')
+  eq(Polestar.dungeonRoute, true); eq(Polestar.settings['behavior.dungeons'], 'run')
+  world(30); fire('PLAYER_LOGIN')
+  eq(Polestar.dungeonRoute, nil, 'Horde: untouched'); eq(Polestar.settings['behavior.dungeons'], nil)
+end
+
 tests['an Alliance character is never touched, at any level'] = function()
   world(30); W.faction = 'Alliance'
   W.tabs = { { guideId = 'a/redridge', title = 'Redridge Mountains' }, { guideId = 'h/ash27', title = 'Ashenvale & Thousand Needles' } }
@@ -116,6 +152,80 @@ tests['/omroute next skips; a missing dungeon is noted, not guessed'] = function
   fire('PLAYER_ENTERING_WORLD')
   local missing = false; for _, l in ipairs(OmaRouteDB.log) do if l:find('not in Polestar: drowned city') then missing = true end end
   ok(missing, 'Drowned City (not in that list) noted')
+end
+
+tests['keep hearth: a sethome goal on the open step is ticked once, with a line; other goals untouched'] = function()
+  world(30); hills()
+  bus('STEP_CHANGED', 1)
+  eq(W.manual['1:2'], 'tick', 'sethome ticked'); eq(W.manual['1:1'], nil, 'goto untouched'); eq(W.manual['1:3'], nil, 'accept untouched')
+  eq(W.toggles, 1)
+  ok(saidHas('OmaRoute:|r skipped setting your hearth to Tarren Mill; it stays at Undercity.'), 'chat line')
+  bus('STEP_CHANGED', 1); bus('GUIDE_CHANGED', 'h/hills30'); fire('PLAYER_ENTERING_WORLD')
+  eq(W.toggles, 1, 'never toggled again (a second toggle would clear it)')
+  W.manual['1:2'] = nil; bus('STEP_CHANGED', 1)
+  eq(W.manual['1:2'], nil, 'un-ticked by the player: left un-ticked this session')
+  W.step = 2; bus('STEP_CHANGED', 2)
+  eq(W.manual['2:1'], nil); eq(W.manual['2:2'], nil, 'hearth goal untouched'); eq(W.toggles, 1)
+end
+
+tests['keep hearth: a sethome already done (bound there) is not toggled'] = function()
+  world(30); hills()
+  W.guide.steps[1].goals[2].done = true
+  bus('STEP_CHANGED', 1)
+  eq(W.toggles, 0); ok(not saidHas('skipped setting'), 'silent')
+end
+
+tests['keep hearth: also on a tab switch (GUIDE_CHANGED) and for Alliance characters'] = function()
+  world(10); W.faction = 'Alliance'
+  W.guide = { id = 'a/loch', steps = { { goals = { { t = 'sethome', location = 'Thelsamar' } } } } }
+  bus('GUIDE_CHANGED', 'a/loch')
+  eq(W.manual['1:1'], 'tick')
+end
+
+tests['keep hearth: off by /omroute hearth off, back on with on; default on'] = function()
+  world(30); hills()
+  SlashCmdList.OMAROUTE('hearth off')
+  eq(OmaRouteDB.keepHearth, false)
+  bus('STEP_CHANGED', 1); fire('PLAYER_ENTERING_WORLD')
+  eq(W.toggles, 0, 'off: nothing ticked')
+  SlashCmdList.OMAROUTE('hearth on')
+  eq(OmaRouteDB.keepHearth, true); eq(W.manual['1:2'], 'tick', 'on: ticked straight away')
+  world(30); hills(); bus('STEP_CHANGED', 1); eq(OmaRouteDB.keepHearth, true, 'default on'); eq(W.manual['1:2'], 'tick')
+end
+
+tests['target list: people only (kill/loot goals, along and While you\'re here left out); other callers untouched'] = function()
+  world(10)
+  local B = _G.Polestar.QoL.Buttons
+  local view = { index = 3, goals = { { t = 'kill', npc = 1 }, { t = 'turnin', npc = 2 }, { t = 'collect' }, { t = 'use', fromNpcs = {} } } }
+  B.TargetNames(view, view.goals, true, true, 5, true)
+  local g = W.tn.view.goals
+  eq(g[1].t, 'omaroute-hidden', 'kill hidden'); eq(g[2].t, 'turnin', 'turn-in kept'); eq(g[3].t, 'omaroute-hidden', 'collect hidden'); eq(g[4].t, 'omaroute-hidden', 'loot-from-mob hidden')
+  eq(W.tn.raw[1].t, 'omaroute-hidden', 'raw aligned'); eq(W.tn.npcs, true); eq(W.tn.here, false, 'no While you\'re here mobs'); eq(W.tn.along, 0, 'no Along the way goals during the call')
+  eq(#_G.Polestar.Engine.GetAlong(), 1, 'Along the way restored after'); eq(view.goals[1].t, 'kill', 'Polestar\'s own view untouched')
+  B.TargetNames(view, view.goals)
+  eq(W.tn.view.goals[1].t, 'kill', 'the step key and target button calls untouched')
+  _G.SlashCmdList.OMAROUTE('targets all')
+  B.TargetNames(view, view.goals, true, true, 5, true)
+  eq(W.tn.view.goals[1].t, 'kill', 'off: everything as before'); eq(W.tn.here, true)
+end
+tests['/omq asks Polestar for a quest guide and says what happened'] = function()
+  world(10)
+  local asked; _G.Polestar.Lookup = { Guide = function(kind, id) asked = kind .. ':' .. id; if id == 1 then return nil, 'tabs' end; return 'lookup/quest/' .. id end }
+  _G.C_QuestLog = { GetTitleForQuestID = function(id) return id == 99156 and 'Rear Guard Patrol' or nil end }
+  _G.SlashCmdList.OMQ('99156')
+  eq(asked, 'quest:99156'); ok(saidHas('added to Polestar: Rear Guard Patrol (new tab).'), 'success line')
+  _G.SlashCmdList.OMQ('1'); ok(saidHas('too many tabs'), 'says why')
+  asked = nil; _G.SlashCmdList.OMQ('abc'); eq(asked, nil, 'no number, nothing asked'); ok(saidHas('needs a quest number'))
+  _G.InCombatLockdown = function() return true end; _G.SlashCmdList.OMQ('99156'); ok(saidHas('in a fight'))
+end
+tests['keep hearth: no error without Polestar, or with an old Polestar lacking the calls'] = function()
+  world(30); hills()
+  _G.Polestar = nil
+  bus('STEP_CHANGED', 1); fire('PLAYER_ENTERING_WORLD'); SlashCmdList.OMAROUTE('hearth on')
+  world(30)
+  _G.Polestar = { Engine = { GetTabs = function() return {} end } }
+  dofile('OmaRoute.lua'); SlashCmdList.OMAROUTE('hearth on'); fire('PLAYER_ENTERING_WORLD')
+  world(30); W.guide = nil; bus('STEP_CHANGED', nil); eq(W.toggles, 0, 'no guide open')
 end
 
 local pass, fail = 0, 0

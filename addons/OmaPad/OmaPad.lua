@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 3 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 5 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -35,6 +35,7 @@ local function petFightBody()
   end
 end
 local METERS_MACRO = { 'Meters', '/ommeters', 'INV_Misc_PocketWatch_01' }         -- damage + threat meters, show/hide
+local SCENIC_MACRO = { 'Scenic', '/omapad scenic', 'INV_Misc_Spyglass_03' }       -- sheet 33: everything but the minimap fades
 local MACROS_BY_CLASS = {}
 MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (his old "Good Boi", split for the pad)
   -- Defensive Assist + attack (Joshua 2026-11-11, "fighting for weeks"). Measured in game: Forever's pet bar has Assist,
@@ -43,22 +44,26 @@ MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (hi
   -- key-up a bare /click sends). Its slot depends on the demon, so the body is rebuilt whenever the pet changes.
   { 'PetFight', function() return petFightBody() end, 'Ability_Warrior_Charge' },     -- defensive assist + attack my target
   { 'PetHome',  '/petpassive\n/petfollow', 'Ability_Tracking' },                     -- passive + come back
-  METERS_MACRO,
+  METERS_MACRO, SCENIC_MACRO,
 }
 -- Paladin v3 (Joshua 2026-11-26): Mastercraft's window and Polestar's guide on/off (for hanging out in town) on the two
 -- set 1 buttons Blacksmithing and Find Minerals had (Find Minerals stays on once switched on; Mastercraft runs professions)
 -- Mastercraft's window is mouse-only: the phone's trackpad (remote sheet 19) works it. (The game's own controller
 -- pointer, SetGamePadCursorControl, did nothing in Forever: tried 2026-11-26.)
 local MASTERCRAFT_MACRO = { 'Mastercraft', '/mc', 'Trade_BlackSmithing' }
-local POLESTAR_MACRO = { 'Polestar', '/run Polestar.Set("ui.shown",not Polestar.Get("ui.shown"))', 'INV_Misc_Map_01' }
-MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO }
-local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO } end
+-- all of Polestar (guide window, arrow, map pins) off and back on: its own hide switch (Joshua: the arrow stayed)
+local POLESTAR_MACRO = { 'Polestar', '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'INV_Misc_Map_01' }
+MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO }
+local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO, SCENIC_MACRO } end
 -- the warlock's retired macros (character macros, so only ever on the warlock)
 local OLD_MACROS = { WARLOCK = { 'Bolt', 'PetGo', 'PetBack', 'PetMove', 'PetOne', 'PetTwo', 'Stone', 'Drink',
   'Pointer' } } -- Pointer (2026-11-26): OmaPointer's toggle; that add-on is removed, so its button is dead
 local BANDAGES = { 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251 } -- Heavy Runecloth .. Linen, best first
 local SOULSTONES = { 16896, 16895, 16893, 16892, 5232 }             -- Major .. Minor Soulstone, best first
 local POTIONS = { 13446, 3928, 1710, 929, 858, 118 }               -- Major .. Minor Healing Potion, best first
+-- Throwables, best first (paladin v4, 2026-11-27): Engineering's bombs and grenades, and Forever's SAF-T ones anyone can
+-- throw (their ids not known yet: add them when seen in game). Icy Veins: grenades are "incredibly potent" for paladins.
+local BOMBS = { 10646, 15993, 16005, 10562, 18641, 10507, 4394, 4390, 4380, 6714, 4374, 4370, 4365, 4360, 4358 }
 local STONES = { 9421, 5510, 5509, 5511, 5512 }                    -- Major .. Minor Healthstone, best first
 local WATERS = { 8766, 1645, 1708, 1205, 1179, 159 }                -- vendor water, best first
 local FOODS  = { 8948, 4608, 4607, 4606, 4605, 4604 }               -- vendor mushrooms (Undercity), best first
@@ -143,44 +148,47 @@ LAYOUTS.WARLOCK = {
 -- Righteousness drops to down (the Unsealed Wrath swap at 40). The same for Holy Light (LT X -> LT Y at 20).
 -- Racials are listed for both paladin races, so the button is right whichever one he plays.
 LAYOUTS.PALADIN = {
-  -- RT + face: the pull                                                    (warlock: Corruption, Bane, wand, PetFight)
-  { 1, 'RT', X, 'spell', 'Judgement' },                                    -- 4
-  { 1, 'RT', Y, 'spell', 'Holy Strike' },                                  -- 6
-  { 1, 'RT', B, 'spell', 'Consecration' },                                 -- 20
-  { 1, 'RT', A, 'spell', 'Exorcism' },                                     -- 20
-  -- LT + face: keeping it going                                            (warlock: Life Tap, Drain Life, Immolate, Fear)
+  -- v4 (Joshua 2026-11-27, Undead Horde paladin, mockup omashu/pad/23): each trigger is one job. RT is the whole attack:
+  -- seal and Judgement side by side ("I hate having to press up for the seal I'm using to judge off a right trigger"),
+  -- the strikes, and Hammer of Justice, which starts the double-damage Judgement of Command. LT gets you out of trouble.
+  -- The D-pad alone is upkeep. No seal he doesn't use on the attack section: Crusader (bosses only) goes to set 2.
+  -- RT + face: the attack
+  { 1, 'RT', X, 'spell', 'Judgement' },                                    -- 4: on cooldown, off the global cooldown
+  { 1, 'RT', Y, 'spell', { 'Seal of Command', 'Seal of Righteousness' } }, -- main seal: Command from 22
+  { 1, 'RT', B, 'spell', 'Holy Strike' },                                  -- 6
+  { 1, 'RT', A, 'spell', 'Exorcism' },                                     -- 20: undead and demons, a 30 yd pull
+  -- RT + D-pad: the rest of the attack
+  { 1, 'RT', U, 'spell', 'Hammer of Justice' },                            -- 8: stun, then Judge Command for double
+  { 1, 'RT', R, 'spell', 'Seal of Righteousness' },                        -- the second seal for Unsealed Wrath's swap (40); fills once Command is known
+  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 20: 3+ mobs
+  { 1, 'RT', D, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
+  -- LT + face: heal and protect
   { 1, 'LT', X, 'spell', { 'Flash of Light', 'Holy Light' } },             -- Holy Light until 20
   { 1, 'LT', Y, 'spell', 'Holy Light' },                                   -- fills at 20
   { 1, 'LT', B, 'spell', 'Repentance' },                                   -- talent, 33
-  { 1, 'LT', A, 'spell', 'Hammer of Justice' },                            -- 8: the paladin's Fear
-  -- bare D-pad: support = the Seals                                        (warlock: PetHome, Healthstone, Funnel, Bolt)
-  { 1, 'none', U, 'spell', { 'Seal of Command', 'Seal of Righteousness' } }, -- main seal: Command from 20
-  { 1, 'none', R, 'item', POTIONS },                                       -- Healing Potion (the Healthstone button)
-  { 1, 'none', L, 'spell', 'Seal of the Crusader' },                       -- 6
-  { 1, 'none', D, 'spell', 'Seal of Righteousness' },                      -- fills at 20 (Unsealed Wrath swap)
-  -- RT + D-pad                                                             (warlock: Siphon, curses, racial, Meters)
-  { 1, 'RT', U, 'spell', 'Hammer of Wrath' },                              -- 44
-  { 1, 'RT', L, 'spell', 'Holy Wrath' },                                   -- 50
-  { 1, 'RT', D, 'spell', { 'Will to Survive', 'Will of the Forsaken' } },  -- stun break racial, Human or Undead
-  { 1, 'RT', R, 'macro', 'Meters' },
-  -- LT + D-pad: emergencies                                                (warlock: Cannibalize, Coil, Howl, Ward)
-  { 1, 'LT', U, 'spell', { 'Cannibalize', 'Perception' } },                -- the other racial
+  { 1, 'LT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },       -- Protection from 6 (6 s immunity), Shield from 34
+  -- LT + D-pad: escape
+  { 1, 'LT', U, 'spell', { 'Cannibalize', 'Perception' } },                -- racial: 35% health and mana
   { 1, 'LT', R, 'spell', 'Lay on Hands' },                                 -- 10
   { 1, 'LT', L, 'spell', 'Blessing of Freedom' },                          -- 18
-  { 1, 'LT', D, 'spell', { 'Divine Shield', 'Divine Protection' } },       -- Shield from 34
-  -- LT + RT: out of the fight                                              (same slots as the warlock's)
+  { 1, 'LT', D, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },  -- racial: after the fear lands
+  -- bare D-pad: upkeep
+  { 1, 'none', U, 'spell', { 'Blessing of Kings', 'Blessing of Might' } }, -- Kings from 20
+  { 1, 'none', R, 'item', POTIONS },                                       -- best healing potion in the bags
+  { 1, 'none', L, 'item', BANDAGES },                                      -- best bandage in the bags
+  { 1, 'none', D, 'item', BOMBS },                                         -- best throwable in the bags
+  -- LT + RT: out of the fight
   { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone
-  { 1, 'LTRT', R, 'macro', 'Polestar' },                                 -- v3: guide on/off
-  { 1, 'LTRT', L, 'macro', 'Mastercraft' },                              -- v3: professions window
-  { 1, 'LTRT', D, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the "always out" button (warlock: demon)
-  { 1, 'LTRT', X, 'food', FOODS },
+  { 1, 'LTRT', R, 'macro', 'Polestar' },                                   -- guide on/off
+  { 1, 'LTRT', L, 'macro', 'Mastercraft' },                                -- professions window
+  { 1, 'LTRT', D, 'macro', 'Scenic' },                                     -- v5 (Joshua 2026-11-28 "Down is great"): scenic mode, sheet 33
+  { 1, 'LTRT', X, 'food', FOODS },                                         -- +5% kill XP (Well Fed)
   { 1, 'LTRT', Y, 'drink', WATERS },
-  { 1, 'LTRT', B, 'spell', 'Blessing of Might' },                          -- self-buff (warlock: Demon Armor)
-  { 1, 'LTRT', A, 'spell', 'Blessing of Kings' },                          -- 20 (warlock: Create Healthstone)
-  -- SET 2 (LB+RB, D-pad right): travel and utility, same places as the warlock's.
-  { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40), the Felsteed slot
-  { 2, 'none', R, 'spell', 'Redemption' },                                 -- 12, the Soulstone slot
-  { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30, the Ritual of Summoning slot
+  { 1, 'LTRT', B, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the aura
+  -- SET 2 (LB+RB, D-pad right): travel and utility, same places as before.
+  { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40)
+  { 2, 'none', R, 'spell', 'Redemption' },                                 -- 12
+  { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
   { 2, 'LT', X, 'spell', 'Blessing of Wisdom' },                           -- 14
   { 2, 'LT', Y, 'spell', 'Blessing of Protection' },                       -- 10
@@ -190,14 +198,13 @@ LAYOUTS.PALADIN = {
   { 2, 'RT', U, 'spell', 'Shadow Resistance Aura' },                       -- 28
   { 2, 'RT', R, 'spell', 'Frost Resistance Aura' },                        -- 32
   { 2, 'RT', D, 'spell', 'Fire Resistance Aura' },                         -- 36
-  { 2, 'LTRT', X, 'spell', 'Righteous Fury' },                             -- 10, tanking only
-  { 2, 'LTRT', Y, 'spell', 'Seal of Fury' },                               -- 10, tanking only
-  { 2, 'LTRT', A, 'spell', 'Smelting' },                                   -- Mining
-  { 2, 'LTRT', D, 'spell', 'First Aid' },                                  -- paladin v2 (Joshua 2026-11-26): the secondary
-  { 2, 'LTRT', R, 'spell', 'Cooking' },                                    -- professions, First Aid in the warlock's spot
+  { 2, 'LTRT', X, 'spell', 'Righteous Fury' },                             -- tanking only
+  { 2, 'LTRT', Y, 'spell', 'Seal of Fury' },                               -- tanking only
+  { 2, 'LTRT', B, 'spell', 'Seal of the Crusader' },                       -- bosses and elites only (sources disagree on normal mobs)
+  { 2, 'LTRT', A, 'spell', 'Find Herbs' },                                 -- Herbalism (was Smelting: Bujuju mines)
+  { 2, 'LTRT', D, 'spell', 'First Aid' },
+  { 2, 'LTRT', R, 'spell', 'Cooking' },
   { 2, 'LTRT', L, 'spell', 'Fishing' },
-  { 2, 'LTRT', B, 'item', BANDAGES },                                      -- best bandage in the bags
-  -- SET 3 free (a Holy or Protection dual spec at 40).
 }
 local function classLayout() return LAYOUTS[playerClass()] or {} end
 
@@ -416,9 +423,519 @@ local function duplicates(board, mine)
   table.sort(dups); return dups
 end
 
+-- ---------- A spell lands on the pad (sheet omashu/pad/26 v2, Joshua 2026-11-27) ----------
+-- A NEW spell the add-on puts on a button: on that button the old face drops away (140 ms), the icon springs in
+-- (420 ms, overshoot), a gold ring opens and fades (600 ms), six gold sparks fly out and a warm glow breathes, then
+-- stops. A RANK UPGRADE: the icon stays; one gold light sweeps across it (520 ms) and a soft glow comes and goes
+-- (900 ms), no sound. Several at once play one at a time: bare pad, RT, LT, LT+RT, then set 2 (and 3). A layer behind
+-- a trigger is shown by lighting that trigger and laying that layer's icons over the pad buttons for the moment.
+-- WHEN (Joshua: "This is paramount"): spells learned at a trainer play only once the trainer window closes; spells
+-- gained any other way (quest reward, tome) right after he gets them; never in combat (they wait for it to end).
+-- Any button press, moving or a fight starting ends it at once. Only plain frames of our own: no Blizzard frame is
+-- touched (their places are only read), nothing secure, nothing in combat.
+local Land = { queue = {}, log = {}, gen = 0, running = false, trainer = false }
+_G.OmaPadLand = Land                                       -- for /run checks and the offline tests
+local GOLD, EMPTY = { 1, 0.83, 0.42 }, { 0.03, 0.03, 0.03 }   -- #ffd36b, the dark empty face
+local TEX = {                                             -- first one that loads wins (check in game: see landCheck)
+  ring  = { 'Interface\\Cooldown\\ping4', 'Interface\\Buttons\\UI-ActionButton-Border' },
+  spark = { 'Interface\\Cooldown\\star4', 'Interface\\Buttons\\UI-ActionButton-Border' },
+  glow  = { 'Interface\\SpellActivationOverlay\\IconAlert', 'Interface\\Buttons\\UI-ActionButton-Border' },
+  white = { 'Interface\\Buttons\\WHITE8X8' },
+}
+local ROUND_MASK = 'Interface\\CharacterFrame\\TempPortraitAlphaMask'
+local BAR_ORDER = { none = 0, RT = 1, LT = 2, LTRT = 3 }  -- Joshua's order: bare pad, RT, LT, LT+RT (then the next set)
+local SCREEN_X = { [0] = 0, [1] = 1, [3] = 1, [2] = 2, [4] = 3, [5] = 4, [7] = 4, [6] = 5 }   -- left to right on the TV
+local function layerOf(slot)                              -- slot -> set, bar, button (0-7: D-pad L U R D, then X Y B A)
+  local off = (slot - PAD_FIRST) % 28
+  local bar = off < 4 and 'none' or off < 12 and 'LT' or off < 20 and 'RT' or 'LTRT'
+  return math.floor((slot - PAD_FIRST) / 28) + 1, bar, off < 4 and off or (off - 4) % 8
+end
+local function layerKey(slot) local set, bar = layerOf(slot); return set * 10 + BAR_ORDER[bar] end
+local function inCombat() return InCombatLockdown() or (UnitAffectingCombat and UnitAffectingCombat('player')) or false end
+local function note(k, v) if type(OmaPadDB) == 'table' then OmaPadDB.landCheck = OmaPadDB.landCheck or {}; OmaPadDB.landCheck[k] = v end end
+
+-- the chime: new spells only, once per batch, on the SFX channel so it sits under the music. The default is OmaPad's own
+-- fanfare (sounds/fanfare.ogg, about 6.5 s, made for it; sounds/fanfare.py rebuilds it). /omapad sound <id> swaps in a game
+-- sound kit instead; /omapad sound default goes back to the fanfare.
+local FANFARE = 'Interface\\AddOns\\OmaPad\\sounds\\fanfare.ogg'
+local function landSound()
+  local k = type(OmaPadDB) == 'table' and tonumber(OmaPadDB.landSound)
+  return k or 'fanfare'
+end
+local function chime()
+  local k = landSound()
+  if k == 'fanfare' then if PlaySoundFile then pcall(PlaySoundFile, FANFARE, 'SFX') end
+  elseif PlaySound then pcall(PlaySound, k, 'SFX') end
+end
+
+-- The order to play a batch in: layer by layer; in each, the new spells one at a time left to right, then all of the
+-- layer's upgrades together.
+function Land.plan(items)
+  local layers, keys = {}, {}
+  for _, it in ipairs(items) do
+    local k = layerKey(it.slot)
+    if not layers[k] then layers[k] = { new = {}, up = {} }; keys[#keys + 1] = k end
+    table.insert(layers[k][it.kind], it.slot)
+  end
+  table.sort(keys)
+  local function lr(a, b)
+    local _, _, ba = layerOf(a); local _, _, bb = layerOf(b)
+    if SCREEN_X[ba] ~= SCREEN_X[bb] then return SCREEN_X[ba] < SCREEN_X[bb] end
+    return ba < bb
+  end
+  local steps = {}
+  for _, k in ipairs(keys) do
+    table.sort(layers[k].new, lr); table.sort(layers[k].up, lr)
+    for _, s in ipairs(layers[k].new) do steps[#steps + 1] = { layer = k, kind = 'new', slot = s } end
+    if #layers[k].up > 0 then steps[#steps + 1] = { layer = k, kind = 'up', slots = layers[k].up } end
+  end
+  return steps
+end
+
+-- ----- drawing (plain frames on UIParent, placed over the game's pad buttons by reading where those are) -----
+local R
+local function setTex(t, list)
+  for _, p in ipairs(list) do
+    local ok, r = pcall(t.SetTexture, t, p)
+    if ok and r ~= false then
+      -- IconAlert is a sprite sheet: only its glow cell, the way Blizzard draws it (Blizzard_CommentatorSpell.xml);
+      -- the whole sheet showed stray gold dashes at the icon's top-left (2026-11-28)
+      if p == 'Interface\\SpellActivationOverlay\\IconAlert' then t:SetTexCoord(0.0078125, 0.5078125, 0.27734375, 0.52734375) end
+      return p
+    end
+  end
+end
+local function anim(g, kind, order, ms, smooth)
+  local a = g:CreateAnimation(kind); a:SetOrder(order); a:SetDuration(ms / 1000); if smooth then a:SetSmoothing(smooth) end; return a
+end
+local function fade(g, from, to, ms, order, smooth)
+  local a = anim(g, 'Alpha', order or 1, ms, smooth); a:SetFromAlpha(from); a:SetToAlpha(to); return a
+end
+local function grow(g, from, to, ms, order, smooth)
+  local a = anim(g, 'Scale', order or 1, ms, smooth)
+  if a.SetScaleFrom then a:SetScaleFrom(from, from); a:SetScaleTo(to, to)
+  elseif a.SetFromScale then a:SetFromScale(from, from); a:SetToScale(to, to)
+  else a:SetScale(to / from, to / from) end
+  return a
+end
+local function group(obj, final)
+  local g = obj:CreateAnimationGroup()
+  if g.SetToFinalAlpha then g:SetToFinalAlpha(true) end
+  if final then g:SetScript('OnFinished', function() obj:SetAlpha(final) end) end
+  return g
+end
+local function newFace(round)
+  local f = CreateFrame('Frame', nil, UIParent)
+  f:SetFrameStrata('DIALOG'); f:EnableMouse(false); f:Hide()
+  local function tex(layer, sub, list, blend)
+    local t = f:CreateTexture(nil, layer, nil, sub); setTex(t, list); if blend then t:SetBlendMode(blend) end; t:SetAlpha(0); return t
+  end
+  f.halo = tex('BACKGROUND', 0, TEX.glow, 'ADD'); f.halo:SetVertexColor(unpack(GOLD))
+  f.back = tex('ARTWORK', 0, TEX.white)                    -- the layer's icon, or an empty face
+  f.old = tex('ARTWORK', 1, TEX.white); f.old:SetVertexColor(unpack(EMPTY))
+  f.icon = tex('ARTWORK', 2, TEX.white)
+  f.ring = tex('OVERLAY', 1, TEX.ring, 'ADD'); f.ring:SetVertexColor(unpack(GOLD))
+  f.glow = tex('OVERLAY', 2, TEX.glow, 'ADD'); f.glow:SetVertexColor(unpack(GOLD))
+  if round and f.CreateMaskTexture then
+    pcall(function()
+      local m = f:CreateMaskTexture(); m:SetTexture(ROUND_MASK, 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m:SetAllPoints(f)
+      for _, t in ipairs({ f.back, f.old, f.icon }) do t:AddMaskTexture(m) end
+    end)
+  end
+  f.sparks = {}
+  for i = 1, 6 do local s = tex('OVERLAY', 3, TEX.spark, 'ADD'); s:SetVertexColor(unpack(GOLD)); f.sparks[i] = { t = s } end
+  -- the upgrade's sweep: a soft gold band moved across the icon, clipped to the button
+  local clip = CreateFrame('Frame', nil, f); clip:SetAllPoints(f); if clip.SetClipsChildren then pcall(clip.SetClipsChildren, clip, true) end
+  f.band = clip:CreateTexture(nil, 'OVERLAY'); setTex(f.band, TEX.white); f.band:SetBlendMode('ADD'); f.band:SetAlpha(0)
+  f.band:SetVertexColor(1, 0.95, 0.75)
+  if f.band.SetRotation then pcall(f.band.SetRotation, f.band, math.rad(-18)) end
+  -- the animations (numbers from the sheet's CSS; cubic-bezier(.32,.72,0,1) = OUT)
+  f.aOld = group(f.old, 0); fade(f.aOld, 1, 0, 140, 1, 'IN'); grow(f.aOld, 1, 0.8, 140, 1, 'IN')
+  f.aPop = group(f.icon, 1); fade(f.aPop, 0, 1, 200, 1, 'OUT'); grow(f.aPop, 0.92, 1.04, 200, 1, 'OUT'); grow(f.aPop, 1.04, 1, 160, 2, 'IN_OUT')
+  f.aRing = group(f.ring, 0); fade(f.aRing, 0.95, 0, 600, 1, 'OUT'); grow(f.aRing, 0.9, 1.5, 600, 1, 'OUT')
+  f.aHaloLong = group(f.halo, 0)                           -- breathes twice (2.8 s each) and stops
+  for i = 0, 1 do fade(f.aHaloLong, 0, 1, 1400, i * 2 + 1, 'IN_OUT'); fade(f.aHaloLong, 1, 0, 1400, i * 2 + 2, 'IN_OUT') end
+  f.aHaloShort = group(f.halo, 0); fade(f.aHaloShort, 0, 1, 700, 1, 'IN_OUT'); fade(f.aHaloShort, 1, 0, 700, 2, 'IN_OUT')
+  for _, s in ipairs(f.sparks) do
+    s.g = group(s.t, 0); fade(s.g, 1, 0, 520, 1, 'OUT'); grow(s.g, 1.4, 0.6, 520, 1, 'OUT')
+    s.move = anim(s.g, 'Translation', 1, 520, 'OUT')
+  end
+  f.aBand = group(f.band, 0); f.bandMove = anim(f.aBand, 'Translation', 1, 520, 'OUT')
+  f.aGlow = group(f.glow, 0); fade(f.aGlow, 0, 1, 315, 1, 'IN_OUT'); fade(f.aGlow, 1, 0, 585, 2, 'IN_OUT')
+  f.aIn = f:CreateAnimationGroup(); fade(f.aIn, 0, 1, 220, 1, 'OUT')
+  -- the flyer (2026-11-28, Joshua: "see the spell close to where the pad is ... slide nicely, jump nicely into the slot,
+  -- then the next spell, smooth, slow"): its own frame, moved every frame by OnUpdate (exact, smooth, no snapping)
+  local fl = CreateFrame('Frame', nil, UIParent); fl:SetFrameStrata('DIALOG'); fl:EnableMouse(false); fl:Hide()
+  fl.icon = fl:CreateTexture(nil, 'ARTWORK'); fl.icon:SetAllPoints(fl)
+  fl.shadow = fl:CreateTexture(nil, 'BACKGROUND'); fl.shadow:SetTexture(ROUND_MASK); fl.shadow:SetVertexColor(0, 0, 0); fl.shadow:SetAlpha(0)
+  for _, t in ipairs({ fl.icon, fl.shadow }) do if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end end
+  if round and fl.CreateMaskTexture then
+    pcall(function() local m = fl:CreateMaskTexture(); m:SetTexture(ROUND_MASK, 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m:SetAllPoints(fl); fl.icon:AddMaskTexture(m) end)
+  end
+  f.fly = fl
+  return f
+end
+-- 2026-11-28 (Joshua: "Use math to align correctly"): the game draws the pad bar ~1.3x larger than the positions it
+-- reports (measured: layout 34 units apart, drawn 62 px apart at 1.406 px/unit), and no scale or animation shows it to
+-- add-ons. So nothing is placed in screen coordinates: every piece is parented to the bar and anchored to a pad button,
+-- offset in the bar's own units, and inherits whatever the game does to the bar. Verified with a marker on the TV.
+local function attach(f, x, y, w, h, at)
+  local ref = at or (R and R.ref)
+  f:SetSize(w, h); f:ClearAllPoints()
+  if ref and ref.frame and ref.frame.GetParent then
+    if f:GetParent() ~= ref.frame:GetParent() then f:SetParent(ref.frame:GetParent()) end
+    f:SetFrameStrata('DIALOG'); f:SetFrameLevel((ref.frame:GetFrameLevel() or 1) + 20)
+    f:SetPoint('CENTER', ref.frame, 'CENTER', x - ref.rx, y - ref.ry)
+  else
+    f:SetPoint('CENTER', UIParent, 'BOTTOMLEFT', x, y)
+  end
+end
+local function placeFace(f, p)
+  local s = p.rsize or p.size
+  attach(f, p.rx or p.x, p.ry or p.y, s, s, p.frame and p or nil)        -- each face on its own button
+  for _, t in ipairs({ f.back, f.old, f.icon }) do t:ClearAllPoints(); t:SetAllPoints(f) end
+  f.ring:ClearAllPoints(); f.ring:SetPoint('CENTER', f); f.ring:SetSize(s + 8, s + 8)
+  f.halo:ClearAllPoints(); f.halo:SetPoint('CENTER', f); f.halo:SetSize(s * 1.7, s * 1.7)
+  f.glow:ClearAllPoints(); f.glow:SetPoint('CENTER', f); f.glow:SetSize(s * 1.35, s * 1.35)
+  for i, sp in ipairs(f.sparks) do
+    local a, d = (i - 1) / 6 * math.pi * 2 + 0.3, s * (0.6 + (i % 2) * 0.13)
+    sp.t:ClearAllPoints(); sp.t:SetPoint('CENTER', f); sp.t:SetSize(s * 0.22, s * 0.22)
+    sp.move:SetOffset(math.cos(a) * d, math.sin(a) * d)
+  end
+  f.band:ClearAllPoints(); f.band:SetSize(s * 0.45, s * 1.4); f.band:SetPoint('CENTER', f, 'LEFT', -s * 0.3, 0)
+  f.bandMove:SetOffset(s * 1.6, 0)
+end
+local function actionOf(b)
+  local a = b.action
+  if type(a) ~= 'number' and b.GetAttribute then local ok, v = pcall(b.GetAttribute, b, 'action'); a = ok and tonumber(v) or nil end
+  if type(a) ~= 'number' and b.CalculateAction then local ok, v = pcall(b.CalculateAction, b); a = ok and tonumber(v) or nil end
+  return type(a) == 'number' and a or nil
+end
+-- where the game's pad buttons are: every action button whose action is a pad slot, by button (shown ones first)
+local function locate()
+  local found, ui = {}, (UIParent and UIParent:GetEffectiveScale() or 1)
+  if not EnumerateFrames then return found end
+  local f, n = EnumerateFrames(), 0
+  while f and n < 30000 do
+    n = n + 1
+    local ok, a = pcall(actionOf, f)
+    if ok and a and a >= PAD_FIRST and a <= PAD_LAST then
+      local okc, x, y = pcall(f.GetCenter, f)
+      if okc and x and y then
+        local _, _, btn = layerOf(a)
+        -- 2026-11-28: the gamepad bar keeps a second copy of every button (the "BottomBar" set) that counts as visible
+        -- but is not the one on the TV; the landing was drawn on it, ~30 px off and missed. Score what is really seen:
+        -- shown, drawn (effective alpha), and the layer currently on top.
+        local vis = 0
+        if f.IsVisible and f:IsVisible() then
+          vis = 1
+          local okA, ea = pcall(f.GetEffectiveAlpha, f); if okA and ea and ea > 0.5 then vis = vis + 2 end
+          local nm = f.GetName and f:GetName() or ''
+          if type(nm) == 'string' and nm:find('TopBar', 1, true) then vis = vis + 1 end
+        end
+        if not found[btn] or vis > found[btn].vis then
+          local e = f:GetEffectiveScale() or 1
+          found[btn] = { x = x * e / ui, y = y * e / ui, size = (f:GetWidth() or 40) * e / ui, vis = vis, name = f.GetName and f:GetName() or '?',
+            frame = f, rx = x, ry = y, rsize = f:GetWidth() or 40 }
+        end
+      end
+    end
+    f = EnumerateFrames(f)
+  end
+  -- the trigger layers' buttons ("...BottomBarActionButtonN") sit hidden behind the visible pad ("...TopBarActionButtonN",
+  -- same N, same spot): draw on the visible twin (2026-11-28, A/B/X/Y faces were drawn on the hidden copy)
+  for btn, p in pairs(found) do
+    local nm = p.name
+    if type(nm) == 'string' and nm:find('BottomBarActionButton', 1, true) then
+      local twin = rawget(_G, (nm:gsub('BottomBarActionButton', 'TopBarActionButton')))
+      if twin and twin.GetCenter then
+        local okc, x, y = pcall(twin.GetCenter, twin)
+        if okc and x and y then
+          local e = twin:GetEffectiveScale() or 1
+          found[btn] = { x = x * e / ui, y = y * e / ui, size = (twin:GetWidth() or 40) * e / ui, vis = p.vis, name = twin:GetName(),
+            frame = twin, rx = x, ry = y, rsize = twin:GetWidth() or 40 }
+        end
+      end
+    end
+  end
+  return found
+end
+local function makeR()
+  local r = { faces = {}, dots = {} }
+  for b = 0, 7 do r.faces[b] = newFace(b >= 4) end        -- D-pad buttons are square, face buttons round
+  local function lamp()
+    local f = CreateFrame('Frame', nil, UIParent); f:SetFrameStrata('DIALOG'); f:EnableMouse(false); f:Hide()
+    f.t = f:CreateTexture(nil, 'OVERLAY'); setTex(f.t, TEX.glow); f.t:SetBlendMode('ADD'); f.t:SetVertexColor(unpack(GOLD)); f.t:SetAllPoints(f)
+    f.g = f:CreateAnimationGroup(); if f.g.SetLooping then f.g:SetLooping('BOUNCE') end; fade(f.g, 0.55, 1, 700, 1, 'IN_OUT')
+    return f
+  end
+  r.lamps = { LT = lamp(), RT = lamp(), set = lamp() }
+  return r
+end
+local function dot(i)
+  local d = R.dots[i]
+  if not d then
+    d = CreateFrame('Frame', nil, UIParent); d:SetFrameStrata('DIALOG'); d:EnableMouse(false)
+    d.t = d:CreateTexture(nil, 'OVERLAY'); setTex(d.t, TEX.white); d.t:SetAllPoints(d)
+    if d.CreateMaskTexture then pcall(function() local m = d:CreateMaskTexture(); m:SetTexture(ROUND_MASK, 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m:SetAllPoints(d); d.t:AddMaskTexture(m) end) end
+    R.dots[i] = d
+  end
+  return d
+end
+local Draw = {}
+function Draw.start(nSteps)
+  if not R then R = makeR() end
+  R.at = locate()
+  local minX, maxX, top, bottom, size, n = nil, nil, nil, nil, 40, 0
+  R.ref, R.left, R.right = nil, nil, nil
+  for _, p in pairs(R.at) do
+    n = n + 1
+    local x, y = p.rx or p.x, p.ry or p.y; size = p.rsize or p.size
+    if p.frame then
+      if not R.ref then R.ref = p end
+      if not R.left or x < (R.left.rx or R.left.x) then R.left = p end
+      if not R.right or x > (R.right.rx or R.right.x) then R.right = p end
+    end
+    minX = math.min(minX or x, x); maxX = math.max(maxX or x, x)
+    top = math.max(top or y, y); bottom = math.min(bottom or y, y)
+  end
+  local names = {}; for b, p in pairs(R.at) do names[#names + 1] = b .. '=' .. tostring(p.name) end; table.sort(names)
+  note('buttons', table.concat(names, ' ')); note('found', n)
+  R.box = n > 0 and { minX = minX, maxX = maxX, top = top, bottom = bottom, size = size } or nil
+  if not R.box then return end
+  local s, B = size, R.box
+  local put = attach
+  put(R.lamps.LT, B.minX - s * 1.1, (R.left and (R.left.ry or R.left.y) or B.top) + s * 1.2, s * 1.15, s * 0.85, R.left)   -- first guesses from the sheet: tune on the TV
+  put(R.lamps.RT, B.maxX + s * 1.1, (R.right and (R.right.ry or R.right.y) or B.top) + s * 1.2, s * 1.15, s * 0.85, R.right)
+  put(R.lamps.set, (B.minX + B.maxX) / 2, B.top + s * 0.9, s * 1.15, s * 0.85)
+  for i = 1, nSteps do local d = dot(i); put(d, (B.minX + B.maxX) / 2 + (i - (nSteps + 1) / 2) * s * 0.2, B.bottom - s * 0.95, s * 0.12, s * 0.12) end
+  for i = nSteps + 1, #R.dots do R.dots[i]:Hide() end
+end
+function Draw.dots(n, cur)
+  if not R or not R.box then return end
+  for i = 1, n do
+    local d = R.dots[i]; d:Show()
+    if i < cur then d.t:SetVertexColor(0.54, 0.42, 0.16) elseif i == cur then d.t:SetVertexColor(unpack(GOLD)) else d.t:SetVertexColor(0.23, 0.16, 0.08) end
+  end
+end
+local function faceIcon(f, slot)
+  local icon = GetActionTexture and GetActionTexture(slot)
+  if icon then f.back:SetTexture(icon); f.back:SetVertexColor(1, 1, 1) else setTex(f.back, TEX.white); f.back:SetVertexColor(unpack(EMPTY)) end
+end
+-- show a layer: the bare pad needs nothing; any other layer lights its trigger (or set switch) and lays its icons on
+-- the pad buttons. New spells not yet landed show an empty face until their turn.
+function Draw.layer(key, pending)
+  if not R or not R.box then return end
+  for _, l in pairs(R.lamps) do l.g:Stop(); l:Hide() end
+  for b, f in pairs(R.faces) do f.aIn:Stop(); f:Hide(); f.back:SetAlpha(0); f.icon:SetAlpha(0) end
+  if not key or key == 10 then return end
+  local set, bar = math.floor(key / 10), nil
+  for name, o in pairs(BAR_ORDER) do if o == key % 10 then bar = name end end
+  local lamps = bar == 'LT' and { 'LT' } or bar == 'RT' and { 'RT' } or bar == 'LTRT' and { 'LT', 'RT' } or {}
+  if set ~= 1 then lamps[#lamps + 1] = 'set' end
+  for _, n in ipairs(lamps) do R.lamps[n]:Show(); R.lamps[n].g:Play() end
+  for b = 0, bar == 'none' and 3 or 7 do
+    local f, p = R.faces[b], R.at[b]
+    if p then
+      local slot = 181 + (set - 1) * 28 + ({ none = 0, LT = 4, RT = 12, LTRT = 20 })[bar] + b
+      placeFace(f, p)
+      if pending[slot] then setTex(f.back, TEX.white); f.back:SetVertexColor(unpack(EMPTY)) else faceIcon(f, slot) end
+      f.back:SetAlpha(1); f:Show(); f.aIn:Play()
+    end
+  end
+end
+local function faceFor(slot)
+  if not R or not R.box then return nil end
+  local _, _, b = layerOf(slot); local f, p = R.faces[b], R.at[b]
+  if not p then return nil end
+  if not f:IsShown() then placeFace(f, p); f.back:SetAlpha(0); f:SetAlpha(1); f:Show() end
+  return f
+end
+-- a new spell: it appears a little above its own button (fades in, settles to full size), rests a beat so it can be
+-- seen, glides down on a gentle arc (ease in-out, slow), lands with a small squash-free hop, and the button takes it:
+-- the old face drops away, the icon settles, the gold ring and sparks. Times in ms from the step's start.
+local FLY = { appear = 320, rest = 260, glide = 900, rise = 0.55, start = 2.1, hop = 0.12, scale0 = 1.18 }
+local function ease(t) return t < 0.5 and 4 * t * t * t or 1 - (-2 * t + 2) ^ 3 / 2 end      -- cubic in-out
+local function easeOut(t) return 1 - (1 - t) ^ 3 end
+function Draw.pop(slot, alone, at)
+  local f = faceFor(slot); if not f then return end
+  local _, _, b = layerOf(slot); local p = R.at[b]
+  local tex = (GetActionTexture and GetActionTexture(slot)) or 'Interface\\Icons\\INV_Misc_QuestionMark'
+  f.icon:SetTexture(tex); f.icon:SetAlpha(0); f.old:SetAlpha(1)
+  local fl = f.fly; local btn = p and p.frame; local size = (p and (p.rsize or p.size)) or 40
+  local function land()
+    f.aOld:Play()                                                             -- the old face drops away
+    f.aPop:Play(); f.aRing:Play()                                             -- the icon settles, the gold ring
+    at(60, function() for _, sp in ipairs(f.sparks) do sp.g:Play() end end)   -- the sparks
+    if alone then at(500, function() f.aHaloLong:Play() end) else at(200, function() f.aHaloShort:Play() end) end
+  end
+  if not btn then land(); return end
+  fl:SetParent(btn:GetParent()); fl:SetFrameStrata('DIALOG'); fl:SetFrameLevel((btn:GetFrameLevel() or 1) + 30)
+  fl.icon:SetTexture(tex)
+  fl.shadow:ClearAllPoints(); fl.shadow:SetPoint('CENTER', btn, 'CENTER', 0, -size * 0.1)
+  local total = FLY.appear + FLY.rest + FLY.glide
+  local t0 = GetTime and GetTime() or 0
+  local landed = false
+  local function frameAt(ms)
+    local y, sc, a, halo, sh = size * FLY.start, FLY.scale0, 1, 0.55, 0
+    if ms < FLY.appear then
+      local k = easeOut(ms / FLY.appear); a = k; sc = 0.8 + (FLY.scale0 - 0.8) * k; halo = 0.55 * k
+    elseif ms < FLY.appear + FLY.rest then
+      halo = 0.55
+    else
+      local k = math.min(1, (ms - FLY.appear - FLY.rest) / FLY.glide); local e = ease(k)
+      -- the arc: a small lift first, then down into the slot
+      y = size * FLY.start * (1 - e) + size * FLY.rise * math.sin(math.pi * math.min(1, k * 1.15)) * (1 - k)
+      sc = FLY.scale0 + (1 - FLY.scale0) * e; halo = 0.55 * (1 - e); sh = 0.45 * e
+    end
+    return y, sc, a, halo, sh
+  end
+  fl:SetScript('OnUpdate', function(self)
+    local ms = ((GetTime and GetTime() or 0) - t0) * 1000
+    if ms >= total then
+      if not landed then landed = true; land() end
+      -- the hop: a little bounce in the slot as it lands, 220 ms
+      local k = (ms - total) / 220
+      if k >= 1 then self:SetScript('OnUpdate', nil); self:Hide(); fl.shadow:SetAlpha(0); return end
+      local h = size * FLY.hop * math.sin(math.pi * k) * (1 - k)
+      self:ClearAllPoints(); self:SetPoint('CENTER', btn, 'CENTER', 0, h); self:SetSize(size, size); self:SetAlpha(1 - k)
+      return
+    end
+    local y, sc, a, halo, sh = frameAt(ms)
+    self:ClearAllPoints(); self:SetPoint('CENTER', btn, 'CENTER', 0, y); self:SetSize(size * sc, size * sc); self:SetAlpha(a)
+    fl.shadow:SetSize(size * (1.6 - 0.4 * sh), size * 0.5); fl.shadow:SetAlpha(sh)
+  end)
+  fl:SetAlpha(0); fl:Show()
+end
+function Draw.glint(slot)
+  local f = faceFor(slot); if not f then return end
+  f.aBand:Stop(); f.aGlow:Stop(); f.aBand:Play(); f.aGlow:Play()
+end
+function Draw.clear()
+  if not R then return end
+  for _, f in pairs(R.faces) do
+    for _, g in ipairs({ f.aOld, f.aPop, f.aRing, f.aHaloLong, f.aHaloShort, f.aBand, f.aGlow, f.aIn }) do g:Stop() end
+    for _, s in ipairs(f.sparks) do s.g:Stop(); s.t:SetAlpha(0) end
+    if f.fly then f.fly:SetScript('OnUpdate', nil); f.fly:Hide(); f.fly.shadow:SetAlpha(0) end
+    for _, t in ipairs({ f.back, f.old, f.icon, f.ring, f.halo, f.glow, f.band }) do t:SetAlpha(0) end
+    f:Hide()
+  end
+  for _, l in pairs(R.lamps) do l.g:Stop(); l:Hide() end
+  for _, d in ipairs(R.dots) do d:Hide() end
+end
+local function draw(name, ...)                              -- drawing never stops the add-on; the first error is kept
+  local ok, err = pcall(Draw[name], ...)
+  if not ok then note('err', name .. ': ' .. tostring(err)) end
+end
+
+-- ----- playing a batch -----
+function Land.stop(why)
+  if not Land.running then return end
+  Land.gen = Land.gen + 1; Land.running = false; Land.queue = {}
+  Land.log[#Land.log + 1] = 'stop:' .. tostring(why)
+  draw('clear')
+end
+function Land.run(items)
+  local steps = Land.plan(items)
+  if #steps == 0 then return end
+  Land.gen = Land.gen + 1; Land.running = true
+  local gen = Land.gen
+  local function at(ms, fn) C_Timer.After(ms / 1000, function() if Land.gen == gen then fn() end end) end
+  local alone = #steps == 1 and steps[1].kind == 'new'
+  local pending = {}; for _, s in ipairs(steps) do if s.kind == 'new' then pending[s.slot] = true end end
+  local rang = false                                        -- one fanfare per batch, on its first new spell
+  Land.log[#Land.log + 1] = 'start'
+  draw('start', #steps)
+  local t, cur = 0, nil
+  for i, s in ipairs(steps) do
+    if s.layer ~= cur then
+      local k = s.layer
+      at(t, function() Land.log[#Land.log + 1] = 'layer:' .. k; draw('layer', k, pending) end)
+      t = t + (k == 10 and 250 or 450); cur = k
+    end
+    at(t, function() draw('dots', #steps, i) end)
+    if s.kind == 'new' then
+      at(t, function() pending[s.slot] = nil; Land.log[#Land.log + 1] = 'new:' .. s.slot; if not rang then rang = true; chime() end; draw('pop', s.slot, alone, at) end)
+      t = t + (alone and 6200 or 2200)                       -- the glide (1.5 s) + the landing, then the next
+    else
+      for j, slot in ipairs(s.slots) do
+        at(t + (j - 1) * 80, function() Land.log[#Land.log + 1] = 'up:' .. slot; draw('glint', slot) end)
+      end
+      t = t + 900 + (#s.slots - 1) * 80
+    end
+  end
+  at(t, function() draw('layer', nil, pending); draw('dots', #steps, #steps + 1) end)
+  at(t + 300, function()
+    draw('clear'); Land.running = false; Land.log[#Land.log + 1] = 'end'
+    Land.kick()
+  end)
+end
+-- play what's waiting, if now is allowed: not while a trainer is open, not in combat, not on top of another batch
+function Land.kick()
+  if Land.running or #Land.queue == 0 or Land.trainer then return end
+  if inCombat() then Land.afterCombat = true; return end
+  local items = Land.queue; Land.queue = {}
+  Land.run(items)
+end
+function Land.add(items)
+  if #items == 0 then return end
+  local at = {}; for i, it in ipairs(Land.queue) do at[it.slot] = i end
+  for _, it in ipairs(items) do
+    local i = at[it.slot]
+    if not i then Land.queue[#Land.queue + 1] = it; at[it.slot] = #Land.queue
+    elseif it.kind == 'new' then Land.queue[i] = it end                          -- a new spell beats an upgrade
+  end
+  C_Timer.After(0.2, Land.kick)                                                  -- "right after I acquire them"
+end
+
+-- What changed: a pad button the add-on just filled with a spell he didn't know at the last look = new; a spell on a
+-- pad button whose rank went up (its spell id changed, or the game said it was learned) = upgrade. The first look of
+-- a session only takes notes, so logging in, a layout change or a fresh character never set anything off.
+local landSeen, landLearned = nil, {}
+local function rankOf(n) return knownId(n) or false end
+function Land.learned(id) local n = id and spellName(id); if n then landLearned[n] = true end end
+function Land.detect(before, mine)
+  local now, names = {}, {}
+  for s = PAD_FIRST, PAD_LAST do now[s] = sigOf(s) end
+  for _, e in ipairs(classLayout()) do
+    if e[4] == 'spell' then for _, n in ipairs(type(e[5]) == 'table' and e[5] or { e[5] }) do names[n] = true end end
+  end
+  for _, sig in pairs(now) do local n = sig:match('^spell:(.*)$'); if n then names[n] = true end end
+  if landSeen then
+    local found = {}
+    for s = PAD_FIRST, PAD_LAST do
+      local sig = now[s]; local n = sig and sig:match('^spell:(.*)$')
+      if n then
+        if sig ~= before[s] and mine[s] == sig and not landSeen[n] then
+          found[#found + 1] = { kind = 'new', slot = s }
+        elseif sig == before[s] and landSeen[n] and (landSeen[n] ~= rankOf(n) or landLearned[n]) then
+          found[#found + 1] = { kind = 'up', slot = s }
+        end
+      end
+    end
+    Land.add(found)
+  end
+  landSeen = {}; for n in pairs(names) do landSeen[n] = rankOf(n) end
+  landLearned = {}
+end
+-- /omapad landtest: one sample new spell (the first filled bare D-pad button) and one upgrade (the first filled RT
+-- button) on the pad as it is now, to look at it and pick the sound on the TV
+function Land.test()
+  if inCombat() then say('landtest: not in a fight'); return end
+  local new, up = 182, nil
+  for s = 181, 184 do if HasAction(s) then new = s; break end end
+  for s = 193, 200 do if HasAction(s) then up = s; break end end
+  if not up then for s = 185, 192 do if HasAction(s) then up = s; break end end end
+  Land.stop('test'); Land.queue = {}
+  local items = { { kind = 'new', slot = new } }
+  if up then items[2] = { kind = 'up', slot = up } end
+  Land.run(items)
+end
+
 local function apply()
   if InCombatLockdown() then return end
-  makeMacros()
+  if GetCursorInfo and GetCursorInfo() then C_Timer.After(2, apply); return end   -- he is dragging something: not now
+  pcall(makeMacros)                                                               -- a full macro list never stops the pad
   local db, V = charDB(), VERSIONS[playerClass()] or 0
   -- One-time: older versions stored names, and everything on 181-208 was the add-on's. Adopt it.
   if (db.rulesV or 0) < 1 then
@@ -443,7 +960,9 @@ local function apply()
     for s in pairs(db.mine) do if HasAction(s) then PickupAction(s); ClearCursor(); moved = moved + 1 end; db.mine[s] = nil end
     db.layoutV = V
   end
+  local before = {}; for s = PAD_FIRST, PAD_LAST do before[s] = sigOf(s) end      -- for the landing (sheet 26)
   local placed, upgraded, cleared, waiting, blocked = runRules(realBoard, db)
+  do local okL, errL = pcall(Land.detect, before, db.mine); if not okL then note('err', 'detect: ' .. tostring(errL)) end end
   db.waiting, db.blocked = waiting, blocked
   local dups = duplicates(realBoard, db.mine)
   db.check = { at = date('%Y-%m-%d %H:%M:%S'), dups = dups }
@@ -573,6 +1092,9 @@ local RIGHT, TOP, W, DH, GAP, TH = -16, -270, 300, 190, 30, 140   -- UI units (1
 local function detailsWin() local d = _G.Details; return d and d.GetInstance and d:GetInstance(1) end
 local function placeMeters()
   local s = UIParent:GetEffectiveScale()
+  local TOP = TOP                                  -- under OmaMap's apron when OmaMap says where it ends (2026-11-28)
+  local om = rawget(_G, 'OmaMap')
+  if om and type(om.bottom) == 'number' then TOP = math.min(TOP, -(om.bottom + 12) + 20) end
   local w = detailsWin()
   if w and w.baseframe then
     pcall(function()
@@ -703,7 +1225,426 @@ local function moveBreathBar()
   local f = rawget(_G, 'MirrorTimerContainer') or rawget(_G, 'MirrorTimer1')
   if not f or InCombatLockdown() then return end
   f:ClearAllPoints(); f:SetPoint('TOP', UIParent, 'TOP', 0, -150)
+  -- quest progress ("Half-Eaten Fish: 6/7") and the game's red errors: under the breath bar too (was TOP -122)
+  local e = rawget(_G, 'UIErrorsFrame')
+  if e then e:ClearAllPoints(); e:SetPoint('TOP', UIParent, 'TOP', 0, -190) end
 end
+-- The auction house layout (Joshua 2026-11-26, sheet omashu/remote/20): while the auction house is open, the bags
+-- (KroGamepadBags) and ImprovedForever's auction house are one row at 85%, same top, just under the player frame,
+-- bags left; the item tooltip and its "Equipped" compare stack at 70% in the column under the minimap, growing up from
+-- just above the XP bar. Everything goes back the way it was when the auction house closes. TV pixels / 1.40625 =
+-- UI units (1080p, UI scale 1); an offset is in the frame's own scaled units, so it is divided by the scale.
+local PX = 1080 / 768
+-- measured on the TV 2026-11-26: the bag window draws 77 px above its anchor and is 503 px wide at 85%; the auction
+-- house draws 11 px right of and 10 px above its anchor and is 1085 px wide. Both now show from y 230, bags 54-557,
+-- 12 px gap, auction house 569-1654. The minimap doesn't matter at the auction house (Joshua): tooltips go bottom-right.
+-- tooltips in the free space under the bags (bottom-left), growing up (Joshua: they hid the Sell panel's profit)
+-- Full screen (Joshua: "use the FULL screen at the AH, it's a TV"): the auction house at 115% fills the left 3/4 (TV px
+-- 20-1487 across, 54-1026 down, text about 18-20 px tall); bags at 70% top-right (1496-1910, 54-504); tooltips at 85%
+-- under the bags, growing down. Anchors allow for where each window really draws (measured): bags 90 units above
+-- their anchor, the auction house 13 right / 12 up (both before scale).
+-- v3 (looked at on the TV): the auction house's own tab icons stick out 65 px past its right edge (they covered the
+-- bags), so the auction house is 105% (15-1423 across), bags 65% at the top of the right column (1433-1818, 54-472),
+-- tooltips 90% under them; the "Equipped" compare gets 28 px so its tab doesn't sit on the item tooltip.
+-- 2026-11-27 (Joshua: the bags look small with space to spare): bags 79%, filling the column from just right of the
+-- auction window's tab icons (they end at ~1430 px) to 10 px from the screen's right edge (1440-1910 = 470 px; the bag
+-- window is ~595 px wide unscaled). The item tooltip goes under them, right edges level (placeTips).
+local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 113, 0.79 }, tip = 0.90, tipAt = { 1433, 480 } }
+local ahLayoutOn, saved = false, {}
+local TIPS = {}   -- the tooltip frames we move (filled as they're hooked)
+-- TV pixels -> a frame's own SetPoint units at scale s (also right when the game's UI scale is not 1)
+local function U(p, s) return p / PX / s / UIParent:GetEffectiveScale() end
+local function keep(f)
+  if not f or saved[f] then return end
+  local pts = {}
+  for i = 1, f:GetNumPoints() do pts[i] = { f:GetPoint(i) } end
+  saved[f] = { scale = f:GetScale(), pts = pts }
+end
+local function putTopLeft(f, x, y, s)
+  if not f or InCombatLockdown() then return end
+  keep(f); f:SetScale(s); f:ClearAllPoints()
+  f:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', U(x, s), -U(y, s))
+end
+-- Every NPC window (vendor, trainer, bank, mailbox, quest, gossip, crafting; Joshua 2026-11-26: "at a vendor nothing
+-- else matters, use the entire screen"): the NPC window stays where WoW opens it (left; Blizzard's own frames are never
+-- moved), the bags go to the right edge at 90%, tops level, and the item tooltip plus its "Equipped" compare fill the
+-- gap between the two at up to 100%, never on either window. Back to normal when the window closes.
+local PANELS = { 'MerchantFrame', 'ClassTrainerFrame', 'BankFrame', 'MailFrame', 'QuestFrame', 'GossipFrame',
+  'TradeSkillFrame', 'ProfessionsFrame', 'CraftFrame' }
+local panelOn = false
+local function openPanel()
+  -- really on screen: shown inside a shown parent and not faded out (2026-11-27: some add-ons keep NPC windows shown
+  -- but invisible, and the vendor layout then stayed on in the open world)
+  for _, n in ipairs(PANELS) do
+    local f = rawget(_G, n)
+    if f and f.IsVisible and f:IsVisible() and (not f.GetEffectiveAlpha or f:GetEffectiveAlpha() > 0.05) then return f end
+  end
+end
+local function px(f)   -- a frame's left, top, right, bottom in TV pixels (nil until it has a place)
+  if not f:GetLeft() then return nil end
+  local e = f:GetEffectiveScale() * PX
+  return f:GetLeft() * e, 1080 - f:GetTop() * e, f:GetRight() * e, 1080 - f:GetBottom() * e
+end
+local placing = false
+-- One compare box under another, placed by screen position rather than tied to it: the game's own anchoring ties
+-- ShoppingTooltip1 to ShoppingTooltip2, and a tie the other way made a loop (2026-11-27). side: 'LEFT' or 'RIGHT' edge.
+local function under(c, prev, gap, side)
+  local e, ce = prev:GetEffectiveScale(), c:GetEffectiveScale()
+  local x, b = side == 'RIGHT' and prev:GetRight() or prev:GetLeft(), prev:GetBottom()
+  if not x or not b then return false end
+  c:ClearAllPoints()
+  c:SetPoint(side == 'RIGHT' and 'TOPRIGHT' or 'TOPLEFT', UIParent, 'BOTTOMLEFT', x * e / ce, b * e / ce - gap)
+  return true
+end
+-- How far a compare box's "Equipped" tab sticks out above its top, in TV px: measured from the box's own header
+-- (CompareHeader: its top against the box's top, or failing that its height), else 28 px (measured 2026-11-27).
+local TAB_PX = 28
+local function tabPx(c)
+  local h = c and rawget(c, 'CompareHeader')
+  if h and (not h.IsShown or h:IsShown()) then
+    local ok, v = pcall(function()
+      local ht, ct = h:GetTop(), c:GetTop()
+      if ht and ct and ht * h:GetEffectiveScale() > ct * c:GetEffectiveScale() then return (ht * h:GetEffectiveScale() - ct * c:GetEffectiveScale()) * PX end
+      local hh = h:GetHeight(); if hh and hh > 0 then return hh * h:GetEffectiveScale() * PX end
+    end)
+    if ok and v and v > 0 and v < 200 then return v end
+  end
+  return TAB_PX
+end
+-- a solid backing so the words read over the world and the chat behind (Joshua 2026-11-27, later the same day:
+-- "an opaque background. Chat is cutting it off"; it was 90% before)
+local TIP_BACK = { 0.03, 0.03, 0.05, 1 }
+local function solidTip(t) if t and t.NineSlice and t.NineSlice.SetCenterColor then pcall(t.NineSlice.SetCenterColor, t.NineSlice, unpack(TIP_BACK)) end end
+-- A two-hander compared with a main hand and an off hand shows two "Equipped" boxes; the first one's "if you replace
+-- these items" already sums both (Joshua 2026-11-27: three boxes ran off the screen), so the second is hidden.
+-- The auction house stack's spot, one per tooltip (an item's link, else its first line, e.g. a price). The AH hides and
+-- re-shows its tooltip ~5 times a second while the lines fill in, so the spot only ever moves one way per tooltip:
+-- further left, from under the bags to left of them, item beside the Equipped box. It never flips back (Joshua
+-- 2026-11-27: "still kind of buggy"; a spot wiped on every hide and a bottom check that read a stale position blinked).
+local spot = {}
+local function spotFor()
+  local link = GameTooltip and GameTooltip.GetItem and select(2, GameTooltip:GetItem())
+  local l1 = rawget(_G, 'GameTooltipTextLeft1')
+  local key = link or ('t:' .. tostring(l1 and l1.GetText and l1:GetText() or '?'))
+  if spot.key ~= key then spot = { key = key } end
+  return spot
+end
+local function twoHander(t)
+  local link = t and t.GetItem and select(2, t:GetItem())
+  if not link and GameTooltip and GameTooltip.GetItem and GameTooltip:IsShown() then link = select(2, GameTooltip:GetItem()) end
+  local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
+  return loc == 'INVTYPE_2HWEAPON'
+end
+local function placeTips(quick)   -- quick: at the moment the game shows it, sizes may still be the last item's: decide nothing new
+  local x, y, limit, s = AHL.tipAt[1], AHL.tipAt[2], 1910, AHL.tip
+  local panel = panelOn and openPanel()
+  if panel and not ahLayoutOn then
+    local _, top, right = px(panel)
+    if not right then return end
+    x, y = right + 12, top
+    local bags = rawget(_G, 'KroGamepadBagsFrame')
+    if bags and bags:IsShown() and bags:GetLeft() then limit = (px(bags)) - 12 end
+  end
+  -- At the auction house (Joshua 2026-11-27: a wide tooltip ran into the screen's edge and the game shoved it left):
+  -- the stack's right edge lines up with the bag window's right edge, just under it, so a wide one grows left.
+  -- 2026-11-27, later ("too far to the right"): left edges level with the bag window instead; a tooltip too wide to fit
+  -- from there moves left only as far as it must to stay 10 px inside the screen.
+  local side, bags = 'LEFT', rawget(_G, 'KroGamepadBagsFrame')
+  if ahLayoutOn and bags and bags:IsShown() and bags:GetLeft() then
+    local bLeft, _, _, bBottom = px(bags)
+    if bLeft then
+      local widest = 0
+      for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+        local t = rawget(_G, n)
+        if t and t:IsShown() and t.GetWidth then widest = math.max(widest, (t:GetWidth() or 0) * s * PX * UIParent:GetEffectiveScale()) end
+      end
+      local sp = spotFor()
+      if not quick then sp.x = math.min(sp.x or bLeft, bLeft, 1910 - widest) end
+      x, y = sp.x or bLeft, bBottom + 34   -- (the bag window's footer hangs ~26 px below its edge)
+      -- No room under the bags for the whole stack (tall bags, a two-hander's Equipped boxes; Joshua 2026-11-27 at the
+      -- game's own auction window): the stack goes left of the bag window instead, tops level, growing left.
+      local tall, ue = 0, UIParent:GetEffectiveScale()
+      for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+        local t = rawget(_G, n)
+        if t and t:IsShown() and t.GetHeight then tall = tall + (t:GetHeight() or 0) * s * PX * ue + 40 end
+      end
+      if not quick and y + tall > 1070 then sp.left = true end
+      if sp.left then
+        local _, bTop = px(bags)
+        side, x, y = 'RIGHT', bLeft - 8, bTop
+      end
+    end
+  end
+  local anchor = side == 'RIGHT' and 'TOPRIGHT' or 'TOPLEFT'
+  local main
+  for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip' }) do
+    local t = rawget(_G, n)
+    if t and t:IsShown() then
+      if panel and not ahLayoutOn then s = math.max(0.6, math.min(1.0, (limit - x) / (math.max(1, t:GetWidth()) * PX))) end
+      keep(t); t:SetScale(s); t:ClearAllPoints()
+      t:SetPoint(anchor, UIParent, 'TOPLEFT', U(x, s), -U(y, s))
+      if ahLayoutOn then solidTip(t) end
+      main = main or t
+    end
+  end
+  -- What you're wearing on top, the item under it (Joshua 2026-11-27, as in the bags): the "Equipped" boxes take the
+  -- spot, pushed down by their tab so it sits flush at the stack's top-left; the item goes under the last one.
+  -- No compare box: the item stays at the spot.
+  if not main then return end
+  local prev
+  local only1 = twoHander(main)
+  for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+    local t = rawget(_G, n)
+    if t and t:IsShown() and only1 and n == 'ShoppingTooltip2' then t:Hide(); t = nil end
+    if t and t:IsShown() then
+      keep(t); t:SetScale(main:GetScale())
+      local ms = main:GetScale()
+      if ahLayoutOn then solidTip(t) end
+      if not prev then t:ClearAllPoints(); t:SetPoint(anchor, UIParent, 'TOPLEFT', U(x, ms), -U(y + tabPx(t), ms)); prev = t
+      elseif under(t, prev, U(tabPx(t), ms), side) then prev = t end
+    end
+  end
+  if prev then
+    under(main, prev, U(12, main:GetScale()), side)
+    -- still runs off the bottom: the item goes left of the Equipped box, tops level (Joshua: "options 2 and 3").
+    -- Worked out from the heights, not read back from the screen: a frame just moved still reports its old spot.
+    local sp, ue = ahLayoutOn and spotFor(), UIParent:GetEffectiveScale()
+    if sp and not quick and not sp.left and not sp.beside then
+      local h = function(t) return (t:GetHeight() or 0) * t:GetScale() * ue * PX end
+      local bottom = y + h(main) + 12
+      for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+        local t = rawget(_G, n); if t and t:IsShown() then bottom = bottom + tabPx(t) + h(t) end
+      end
+      if bottom > 1070 then sp.beside = true end
+    end
+    if sp and sp.beside and not sp.left then
+      local first = rawget(_G, 'ShoppingTooltip1')
+      local fl, ft = first and px(first)
+      if fl then local ms = main:GetScale(); main:ClearAllPoints(); main:SetPoint('TOPRIGHT', UIParent, 'TOPLEFT', U(fl - 12, ms), -U(ft, ms)) end
+    end
+  end
+end
+-- Bags open on their own (Joshua 2026-11-26: "when I'm in my bags the tooltip is in a terrible spot", it sat on the bag
+-- window's items): the bag add-on's item tooltip goes just left of the bag window, tops level, the "Equipped" compare under
+-- it. Only the bags' own tooltip moves; the world's tooltip (GameTooltip) is left alone.
+-- 2026-11-27: KroGamepadBags 2.1 shows items in the game's own tooltip (GameTooltip, owned by the bag window) unless its
+-- "Tooltip type" is set to its own; that one is moved too, but only while the bag window owns it.
+local function bagsAlone()
+  local b = rawget(_G, 'KroGamepadBagsFrame')
+  if ahLayoutOn or panelOn or not (b and b:IsShown() and b:GetLeft()) then return nil end
+  local t = rawget(_G, 'NotGameTooltipKroGamepadBags')
+  if t and t:IsShown() then return b, t end
+  local g = rawget(_G, 'GameTooltip')
+  if g and g:IsShown() and g.GetOwner and g:GetOwner() == b then return b, g end
+  return nil
+end
+local function placeBagTip()
+  local b, t = bagsAlone()
+  if not b then return end
+  local left, top = px(b)
+  if not left then return end
+  -- KroGamepadBags 2.1 puts its character, bank and other-character panels to the left of the bag window as their
+  -- own frames: go left of whichever is leftmost, so the tooltip never sits on the character picture
+  for _, n in ipairs({ 'KroGamepadBagsDoll', 'KroGamepadBagsBank', 'KroGamepadBagsViewDoll' }) do
+    local f = rawget(_G, n)
+    if f and f.IsVisible and f:IsVisible() and f:GetLeft() then local l = px(f); if l and l < left then left = l end end
+  end
+  local s = t:GetScale()
+  if t.NineSlice and t.NineSlice.SetCenterColor then pcall(t.NineSlice.SetCenterColor, t.NineSlice, unpack(TIP_BACK)) end
+  -- What you're wearing on top, the item you're on under it (Joshua 2026-11-27: "flip it so that equipped sat on the
+  -- top"; the "Equipped" tab sits at the top-left corner of its box, tabPx above it, so the stack starts that much lower).
+  local prev
+  for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+    local c = rawget(_G, n)
+    if c and c:IsShown() then
+      c:SetScale(s)
+      if c.NineSlice and c.NineSlice.SetCenterColor then pcall(c.NineSlice.SetCenterColor, c.NineSlice, unpack(TIP_BACK)) end
+      if not prev then c:ClearAllPoints(); c:SetPoint('TOPRIGHT', UIParent, 'TOPLEFT', U(left - 12, s), -U(top + tabPx(c), s)); prev = c
+      elseif under(c, prev, U(tabPx(c), s), 'RIGHT') then prev = c end
+    end
+  end
+  if not (prev and under(t, prev, U(12, s), 'RIGHT')) then
+    t:ClearAllPoints(); t:SetPoint('TOPRIGHT', UIParent, 'TOPLEFT', U(left - 12, s), -U(top, s))
+  end
+end
+local restoreLater = false
+local restore
+local function putTips(quick)
+  if placing then return end
+  -- 2026-11-27: the vendor layout stayed on with no NPC window open (seen after a reload in Goldshire), so every
+  -- tooltip, the bags' too, went to the auction-house spot over the bag window. Check the window is really there.
+  if panelOn and not ahLayoutOn and not openPanel() then
+    panelOn = false
+    if InCombatLockdown() then restoreLater = true else placing = true; pcall(restore); placing = false end
+  end
+  if ahLayoutOn or panelOn then placing = true; pcall(placeTips, quick == true); placing = false
+  elseif bagsAlone() then placing = true; pcall(placeBagTip); placing = false end
+end
+function restore()   -- everything the layouts moved goes back, and tooltips are free again
+  if InCombatLockdown() then restoreLater = true; return end
+  restoreLater = false; panelOn = false; ahLayoutOn = false
+  for f, v in pairs(saved) do
+    f:SetScale(v.scale); f:ClearAllPoints()
+    -- tooltips get no old points back: the game anchors them fresh on every show, and a leftover point plus the game's
+    -- own made the tooltip stretch across the top of the screen after closing a vendor (Joshua 2026-11-27)
+    if TIPS[f] then if f.Hide and f:IsShown() then f:Hide() end
+    else for _, p in ipairs(v.pts) do f:SetPoint(unpack(p)) end end
+  end
+  wipe(saved)
+end
+local function panelLayout()
+  if ahLayoutOn then return end
+  if InCombatLockdown() then if panelOn and not openPanel() then panelOn = false; restoreLater = true end return end
+  local panel = openPanel()
+  if panel and panel:GetTop() then
+    panelOn = true
+    local bags = rawget(_G, 'KroGamepadBagsFrame')
+    if bags and bags:IsShown() then
+      local _, top = px(panel)
+      keep(bags); bags:SetScale(0.9); bags:ClearAllPoints()
+      bags:SetPoint('TOPRIGHT', UIParent, 'TOPRIGHT', -U(10, 0.9), -U(top + 80, 0.9))   -- its title bar draws 80 px above
+    end
+    putTips()
+  elseif panelOn then restore() end
+end
+local function ahLayout(on)
+  if not on then ahLayoutOn = false; restore(); if not restoreLater then panelLayout() end return end   -- an NPC window still open gets its own layout
+  if InCombatLockdown() then return end
+  panelOn = false; ahLayoutOn = true; spot = {}
+  putTopLeft(rawget(_G, 'ImprovedForeverAuctionBuy'), AHL.ah[1], AHL.ah[2], AHL.ah[3])
+  putTopLeft(rawget(_G, 'KroGamepadBagsFrame'), AHL.bags[1], AHL.bags[2], AHL.bags[3])
+end
+do
+  local hooked = {}
+  local function hookTip(n)
+    local t = rawget(_G, n)
+    -- placed the moment the game shows it, then again next frame with the real sizes (Joshua 2026-11-27: "the tooltip still
+    -- flickers on ah"): waiting a frame let the game draw it once in its own spot on every refresh, ~5 times a second
+    if t and not hooked[n] then hooked[n] = true; TIPS[t] = true; t:HookScript('OnShow', function() putTips(true); C_Timer.After(0, putTips) end)
+      -- the "Equipped" compare boxes: our spot ties ShoppingTooltip2 under ShoppingTooltip1; left on, the game's own
+      -- side-by-side anchoring next time ties 1 to 2 and fails ("Cannot anchor to a region dependent on it", 54 times
+      -- in one session, 2026-11-27). The game anchors them fresh on every show, so ours go when they close.
+      if n:match('^ShoppingTooltip') then t:HookScript('OnHide', function(self) if not placing then self:ClearAllPoints() end end) end
+      -- the auction house anchors the tooltip itself on every item change, after it shows: follow every SetPoint
+      hooksecurefunc(t, 'SetPoint', function() if not placing then putTips() end end)
+      -- the controller UI anchors item tooltips to the highlighted button (SetOwner with ANCHOR_RIGHT), which the game
+      -- keeps moving there on its own: while a layout is on, take the anchor off so our spot sticks
+      if t.SetAnchorType then hooksecurefunc(t, 'SetOwner', function(self)
+        if ahLayoutOn or panelOn or bagsAlone() then self:SetAnchorType('ANCHOR_NONE'); putTips() end end) end
+    end
+  end
+  local hookAll
+  function hookAll()
+    for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do hookTip(n) end
+    for _, n in ipairs({ 'ImprovedForeverAuctionBuy', 'KroGamepadBagsFrame' }) do
+      local f = rawget(_G, n)
+      if f and not hooked[n] then hooked[n] = true; f:HookScript('OnShow', function() if ahLayoutOn then C_Timer.After(0, function() ahLayout(true) end) elseif openPanel() then C_Timer.After(0, panelLayout) else C_Timer.After(0, hookAll) end end) end
+    end
+  end
+  local pev = CreateFrame('Frame')
+  for _, e in ipairs({ 'MERCHANT_SHOW', 'MERCHANT_CLOSED', 'TRAINER_SHOW', 'TRAINER_CLOSED', 'BANKFRAME_OPENED', 'BANKFRAME_CLOSED',
+    'MAIL_SHOW', 'MAIL_CLOSED', 'QUEST_DETAIL', 'QUEST_PROGRESS', 'QUEST_COMPLETE', 'QUEST_FINISHED', 'GOSSIP_SHOW', 'GOSSIP_CLOSED',
+    'TRADE_SKILL_SHOW', 'TRADE_SKILL_CLOSE', 'PLAYER_ENTERING_WORLD' }) do pcall(pev.RegisterEvent, pev, e) end
+  pev:SetScript('OnEvent', function() C_Timer.After(0.3, function() hookAll(); panelLayout() end) end)
+  local ev = CreateFrame('Frame')
+  ev:RegisterEvent('AUCTION_HOUSE_SHOW'); ev:RegisterEvent('AUCTION_HOUSE_CLOSED')
+  ev:SetScript('OnEvent', function(_, e)
+    if e == 'AUCTION_HOUSE_SHOW' then C_Timer.After(0.3, function() hookAll(); ahLayout(true) end)
+    else ahLayout(false) end
+  end)
+  -- the game's default anchor only adds its corner, it never clears: if one of our spots is still on the tooltip (the
+  -- vendor or bag spot), it stretches between the two. With no layout on, a tooltip with more than one point is reset.
+  local fixing = false
+  -- the game puts each tooltip's own (see-through) background back whenever it fills it; in the bags ours goes back on
+  -- (Joshua 2026-11-27: chat still showed through the item tooltip)
+  local function solid(t)
+    if t and (bagsAlone() or ahLayoutOn) and t.NineSlice and t.NineSlice.SetCenterColor then pcall(t.NineSlice.SetCenterColor, t.NineSlice, unpack(TIP_BACK)) end
+  end
+  for _, fn in ipairs({ 'SharedTooltip_SetBackdropStyle', 'GameTooltip_SetBackdropStyle' }) do
+    if hooksecurefunc and rawget(_G, fn) then hooksecurefunc(fn, function(t) solid(t) end) end
+  end
+  if hooksecurefunc then hooksecurefunc('GameTooltip_SetDefaultAnchor', function(t, parent)
+    if ahLayoutOn or panelOn then putTips(true); C_Timer.After(0, putTips); return end
+    -- The world's tooltip (people, mobs) opens just above Polestar's target list, right edges level, instead of on it
+    -- (Joshua 2026-11-27: "the tooltip is covering everything" in the bottom-right corner where the list sits).
+    if not fixing and t == GameTooltip and not bagsAlone() then
+      local top, right, ue = nil, nil, UIParent:GetEffectiveScale()
+      for i = 1, 8 do
+        local r = rawget(_G, 'PolestarTargetRow' .. i)
+        if r and r.IsVisible and r:IsVisible() and r:GetTop() then
+          local e = r:GetEffectiveScale() / ue
+          top = math.max(top or 0, r:GetTop() * e); right = math.max(right or 0, r:GetRight() * e)
+        end
+      end
+      if top then
+        fixing = true; t:ClearAllPoints(); t:SetPoint('BOTTOMRIGHT', UIParent, 'BOTTOMLEFT', right, top + 8); fixing = false
+        return
+      end
+    end
+    if fixing or not t or not t.GetNumPoints or t:GetNumPoints() <= 1 or bagsAlone() then return end
+    fixing = true; t:ClearAllPoints(); pcall(GameTooltip_SetDefaultAnchor, t, parent); fixing = false
+  end) end
+  -- a window that closed in combat is put back when combat ends; a logout or reload while one is open puts it back first
+  local rev = CreateFrame('Frame'); rev:RegisterEvent('PLAYER_REGEN_ENABLED'); rev:RegisterEvent('PLAYER_LOGOUT')
+  rev:SetScript('OnEvent', function(_, e) if restoreLater or e == 'PLAYER_LOGOUT' then restore(); if e ~= 'PLAYER_LOGOUT' then panelLayout() end end end)
+end
+
+-- ---------- tooltip flight recorder (2026-11-28, Joshua: "the tooltips are still flickering a ton ... you haven't
+-- looked at what the cause is"). /omapad tipprobe starts it for 20 s: every frame, where each tooltip is drawn (TV px),
+-- its size, scale and whether it shows, plus every SetPoint / ClearAllPoints / SetOwner / SetScale / Show / Hide with
+-- the caller's file and line. Saved to OmaPadDB.tipProbe at the next /reload. Read only: hooks and our own frame.
+local Probe = { on = false, rows = {}, hooked = false }
+OmaPadTipProbe = Probe
+local PROBE_TIPS = { 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2', 'NotGameTooltipKroGamepadBags' }
+local function caller()
+  local st = debugstack and debugstack(3, 3, 0) or ''
+  local out = {}
+  for line in st:gmatch('[^\n]+') do
+    local f, l = line:match('([%w_%-%.]+%.lua)[:"%]]*:?(%d+)')
+    if f then out[#out + 1] = f .. ':' .. l end
+  end
+  return table.concat(out, '<')
+end
+local function rec(s) if Probe.on and #Probe.rows < 4000 then Probe.rows[#Probe.rows + 1] = string.format('%.3f %s', GetTime(), s) end end
+local function probeHook()
+  if Probe.hooked or not hooksecurefunc then return end
+  Probe.hooked = true
+  for _, n in ipairs(PROBE_TIPS) do
+    local t = rawget(_G, n)
+    if t then
+      for _, m in ipairs({ 'SetPoint', 'ClearAllPoints', 'SetOwner', 'SetScale', 'SetAnchorType' }) do
+        if t[m] then hooksecurefunc(t, m, function(_, a1) rec(n .. ' ' .. m .. ' ' .. tostring(a1) .. ' ' .. (placing and 'OMAPAD ' or '') .. caller()) end) end
+      end
+      t:HookScript('OnShow', function() rec(n .. ' SHOW') end)
+      t:HookScript('OnHide', function() rec(n .. ' HIDE') end)
+    end
+  end
+end
+local probeDrv = CreateFrame('Frame')
+local last = {}
+probeDrv:SetScript('OnUpdate', function()
+  if not Probe.on then return end
+  if GetTime() > Probe.stop then Probe.on = false; OmaPadDB.tipProbe = Probe.rows; say('tip probe: done, ' .. #Probe.rows .. ' lines; /reload to save'); return end
+  for _, n in ipairs(PROBE_TIPS) do
+    local t = rawget(_G, n)
+    if t then
+      local sig
+      if t:IsShown() and t:GetLeft() then
+        local e = t:GetEffectiveScale() * PX
+        sig = string.format('%d,%d %dx%d s%.2f', t:GetLeft() * e, 1080 - t:GetTop() * e, t:GetWidth() * e, t:GetHeight() * e, t:GetScale())
+      else sig = 'off' end
+      if sig ~= last[n] then last[n] = sig; rec(n .. ' AT ' .. sig) end
+    end
+  end
+end)
+function Probe.start(sec)
+  probeHook(); wipe(Probe.rows); wipe(last); Probe.on = true; Probe.stop = GetTime() + (sec or 20)
+  rec('start ahLayout=' .. tostring(ahLayoutOn) .. ' panel=' .. tostring(panelOn))
+  say('tip probe: recording ' .. (sec or 20) .. ' s; hover the auction rows now')
+end
+_G.OmaPadAhLayout = ahLayout   -- for a /run to try it again
+_G.OmaPadPutTipsForTest = putTips
+
 local busy
 local function later() if busy then return end; busy = true; C_Timer.After(2, function() busy = false; apply() end) end
 
@@ -711,7 +1652,8 @@ local ev = CreateFrame('Frame')
 for _, e in ipairs({ 'PLAYER_ENTERING_WORLD', 'SPELLS_CHANGED', 'LEARNED_SPELL_IN_SKILL_LINE', 'LEARNED_SPELL_IN_TAB', 'BAG_UPDATE_DELAYED', 'PLAYER_REGEN_ENABLED', 'UNIT_PET', 'PET_BAR_UPDATE' }) do
   pcall(ev.RegisterEvent, ev, e)                -- event names differ between WoW versions
 end
-ev:SetScript('OnEvent', function(_, e)
+ev:SetScript('OnEvent', function(_, e, a1)
+  if e == 'LEARNED_SPELL_IN_TAB' or e == 'LEARNED_SPELL_IN_SKILL_LINE' then pcall(Land.learned, tonumber(a1)) end
   if e == 'PLAYER_ENTERING_WORLD' then
     C_Timer.After(3, function()
       pcall(keepRxpProfile); pcall(settings); pcall(moveBreathBar); pcall(hideTracker); pcall(meterButtonOnly); pcall(setMeters, false)
@@ -720,10 +1662,148 @@ ev:SetScript('OnEvent', function(_, e)
     end)
   else later() end
 end)
+-- The landing's moments (sheet 26): a trainer holds everything until its window closes; a fight holds it until the
+-- fight ends; any button, moving, or a fight starting ends one that is playing.
+local landEv = CreateFrame('Frame')
+for _, e in ipairs({ 'TRAINER_SHOW', 'TRAINER_CLOSED', 'PLAYER_REGEN_ENABLED', 'PLAYER_REGEN_DISABLED', 'PLAYER_STARTED_MOVING',
+  'MODIFIER_STATE_CHANGED', 'UNIT_SPELLCAST_SENT', 'PLAYER_TARGET_CHANGED', 'PLAYER_ENTERING_WORLD' }) do pcall(landEv.RegisterEvent, landEv, e) end
+landEv:SetScript('OnEvent', function(_, e, a1, a2)
+  if e == 'TRAINER_SHOW' then Land.trainer = true; Land.stop('trainer')
+  elseif e == 'TRAINER_CLOSED' then
+    if not Land.trainer then return end                       -- the game can send it twice
+    Land.trainer = false
+    C_Timer.After(0.3, function() apply(); Land.kick() end)   -- the last spell learned may not be looked at yet
+  elseif e == 'PLAYER_REGEN_ENABLED' then if Land.afterCombat then Land.afterCombat = false; C_Timer.After(0.5, Land.kick) end
+  elseif e == 'PLAYER_ENTERING_WORLD' then Land.trainer = false; Land.stop('loading')
+  elseif e == 'PLAYER_REGEN_DISABLED' then Land.stop('combat')
+  elseif e == 'MODIFIER_STATE_CHANGED' then if a2 == 1 then Land.stop('button') end   -- a trigger pressed, not released
+  elseif e == 'UNIT_SPELLCAST_SENT' then if a1 == 'player' then Land.stop('button') end
+  else Land.stop('button') end
+end)
+if hooksecurefunc then                                        -- after-hooks only: nothing of the game's is changed
+  for _, fn in ipairs({ 'UseAction', 'JumpOrAscendStart', 'ToggleGameMenu', 'CastSpellByName' }) do
+    if rawget(_G, fn) then hooksecurefunc(fn, function() Land.stop('button') end) end
+  end
+end
+
+-- ---------- Scenic mode (sheet 33, Joshua 2026-11-28: "hides everything but my minimap") ----------
+-- Joshua 2026-11-28: "for scenic, I want the smooth, the first smooth. If there's a problem with it, I'll talk about it."
+-- So this is the first version again: UIParent's alpha faded directly (out 0.6 s soft, back 0.22 s quick) and the
+-- minimap told to ignore its parent's alpha. Measured on the laptop the same day: 11 ms in / 6 ms out, against
+-- 2.3-3.0 s for one Alpha animation on UIParent and ~0.15 s for animating only the shown pieces.
+-- KNOWN RISK, accepted by Joshua: SetAlpha on a game frame is what Improved Forever's author says can taint the
+-- gamepad UI (closing a window later fails on SetPreferredGamepadInteractTarget). If the controller ever locks up
+-- after scenic, this is the first suspect: /reload clears it; the safe fallback is in git history (db99a60..fba29e6).
+-- Names over heads, chat bubbles and damage numbers are drawn in the world, not on UIParent: they stay.
+local Scenic = { on = false, a = 1 }
+OmaPadScenic = Scenic
+local leftovers
+local scenicDrv = CreateFrame('Frame'); Scenic.drv = scenicDrv
+local function scenicApply(a)
+  Scenic.a = a
+  local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
+  if ui and ui.SetAlpha then ui:SetAlpha(a) end
+  leftovers(a)
+  if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
+end
+-- frame times around a switch: /omapad scenicprobe on (prints worst and average after each switch)
+local function probe(on)
+  if not (OmaPadDB and type(OmaPadDB.scenicProbe) == 'table' and debugprofilestop) then return end
+  local rec = { on = on, at = date and date('%H:%M:%S'), ms = {} }
+  OmaPadDB.scenicProbe[on and 'enter' or 'leave'] = rec
+  local pf = Scenic.pf or CreateFrame('Frame'); Scenic.pf = pf
+  local last, n = debugprofilestop(), 0
+  pf:SetScript('OnUpdate', function()
+    local now = debugprofilestop(); n = n + 1; rec.ms[n] = math.floor(now - last + 0.5); last = now
+    if n >= 90 then
+      pf:SetScript('OnUpdate', nil)
+      local worst, sum = 0, 0; for _, v in ipairs(rec.ms) do worst = math.max(worst, v); sum = sum + v end
+      say(('scenic %s: worst frame %d ms, average %.0f ms over 90 frames'):format(on and 'in' or 'out', worst, sum / n))
+    end
+  end)
+end
+-- Pieces that ignore UIParent's alpha would stay on screen in scenic. Found 2026-11-28 in a party: a black bar where
+-- the party frames are. BetterBlizzFrames' "party frame range fade" with "solid background" makes each
+-- CompactPartyFrameMemberN.background ignore its parent's alpha and keeps setting its alpha back to 1. While scenic is
+-- on they follow the fade too; their own setting is untouched and comes back as it was.
+local LEFTOVERS = { 'CompactPartyFrameMember1', 'CompactPartyFrameMember2', 'CompactPartyFrameMember3',
+  'CompactPartyFrameMember4', 'CompactPartyFrameMember5', 'CompactPlayerFrame' }
+local held = {}
+function leftovers(a)
+  for _, n in ipairs(LEFTOVERS) do
+    local f = rawget(_G, n); local bg = f and f.background
+    if bg and bg.IsIgnoringParentAlpha then
+      pcall(function()
+        if a < 1 and bg:IsIgnoringParentAlpha() then
+          held[bg] = true
+          if not Scenic.hooked then Scenic.hooked = {} end
+          if not Scenic.hooked[bg] and hooksecurefunc then
+            Scenic.hooked[bg] = true
+            hooksecurefunc(bg, 'SetAlpha', function(self) if Scenic.on and held[self] and not Scenic.setting then Scenic.setting = true; self:SetAlpha(Scenic.a); Scenic.setting = false end end)
+          end
+        end
+        if held[bg] then Scenic.setting = true; bg:SetAlpha(a); Scenic.setting = false end
+        if a >= 1 then held[bg] = nil end
+      end)
+    end
+  end
+end
+function Scenic.set(on)
+  if on == Scenic.on then return end
+  Scenic.on = on
+  probe(on)
+  local from, to, dur, t = Scenic.a, on and 0 or 1, on and 0.6 or 0.22, 0
+  if on then scenicApply(from) end                       -- minimap stops following the fade before it starts
+  scenicDrv:SetScript('OnUpdate', function(_, el)
+    t = t + (el or 0)
+    local k = math.min(1, t / dur)
+    k = on and (1 - (1 - k) ^ 3) or (k * k)               -- leaving the screen eases out; coming back eases in, fast
+    scenicApply(from + (to - from) * k)
+    if k >= 1 then scenicDrv:SetScript('OnUpdate', nil) end
+  end)
+end
+function Scenic.toggle()
+  if not Scenic.on and InCombatLockdown() then say('scenic: not in a fight'); return end
+  Scenic.set(not Scenic.on)
+end
+local function scenicBack() if Scenic.on then Scenic.set(false) end end
+-- danger, or anything that wants him to read or press something, brings it all back
+local scenicEv = CreateFrame('Frame')
+for _, e in ipairs({ 'PLAYER_REGEN_DISABLED', 'PLAYER_TARGET_CHANGED', 'PLAYER_DEAD', 'GOSSIP_SHOW', 'MERCHANT_SHOW',
+  'MAIL_SHOW', 'LOOT_OPENED', 'QUEST_DETAIL', 'QUEST_GREETING', 'QUEST_PROGRESS', 'QUEST_COMPLETE', 'TRAINER_SHOW',
+  'AUCTION_HOUSE_SHOW', 'BANKFRAME_OPENED', 'TAXIMAP_OPENED', 'TRADE_SHOW', 'READY_CHECK', 'CONFIRM_SUMMON',
+  'RESURRECT_REQUEST', 'DUEL_REQUESTED', 'PARTY_INVITE_REQUEST', 'LFG_PROPOSAL_SHOW' }) do
+  pcall(scenicEv.RegisterEvent, scenicEv, e)               -- an event this client doesn't have is skipped, not an error
+end
+scenicEv:SetScript('OnEvent', function(_, e)
+  if e == 'PLAYER_TARGET_CHANGED' and not (UnitExists and UnitExists('target')) then return end   -- clearing a target isn't danger
+  scenicBack()
+end)
+if hooksecurefunc then                                     -- after-hooks: menus, bags, map, chat and popups bring it back
+  for _, fn in ipairs({ 'ShowUIPanel', 'ToggleGameMenu', 'ToggleAllBags', 'OpenAllBags', 'ToggleWorldMap',
+    'StaticPopup_Show', 'ChatFrame_OpenChat', 'ChatEdit_ActivateChat' }) do
+    if rawget(_G, fn) then hooksecurefunc(fn, scenicBack) end
+  end
+end
+
 -- /ompad: re-check now.  /ompad sim: replay levelling on a copy and check the rules.  /ompad mine: hand every pad button back to the add-on (forgets which were his).
+-- /omapad landtest: one sample landing and one upgrade on the pad.  /omapad sound <id>: a game sound kit instead of the
+-- fanfare, played once to hear it; /omapad sound default: back to the fanfare; /omapad sound: says which one is set.
 SLASH_OMASHUPAD1 = '/ompad'
+SLASH_OMASHUPAD2 = '/omapad'
 SlashCmdList.OMASHUPAD = function(m)
+  m = m or ''
   if m == 'sim' then simulate(); return end
+  if m == 'landtest' then Land.test(); return end
+  if m == 'scenic' then Scenic.toggle(); return end
+  if m == 'scenicprobe on' then OmaPadDB.scenicProbe = {}; say('scenic probe on: frame times print after each switch'); return end
+  if m == 'scenicprobe off' then OmaPadDB.scenicProbe = nil; return end
+  if m:match('^tipprobe') then OmaPadTipProbe.start(tonumber(m:match('(%d+)'))); return end
+  if m:match('^sound') then
+    local arg = m:match('^sound%s+(%S+)')
+    if arg == 'default' then OmaPadDB.landSound = nil elseif tonumber(arg) then OmaPadDB.landSound = tonumber(arg) end
+    say('landing sound: ' .. tostring(landSound()) .. (OmaPadDB.landSound and '' or ' (default)')); chime(); return
+  end
   if m == 'keys' then   -- every gamepad button (and LB/RB/LT/RT/View combos) -> what it's bound to, saved for Claude to read
     local names = { 'PADA', 'PADB', 'PADX', 'PADY', 'PADLSHOULDER', 'PADRSHOULDER', 'PADLTRIGGER', 'PADRTRIGGER',
       'PADLSTICK', 'PADRSTICK', 'PADBACK', 'PADFORWARD', 'PADSYSTEM', 'PADSOCIAL', 'PADDUP', 'PADDDOWN', 'PADDLEFT', 'PADDRIGHT',

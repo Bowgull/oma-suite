@@ -5,18 +5,37 @@ local pattern = arg and arg[1]
 
 local SPELL_IDS, nextId = {}, 1000
 local function spellId(name) if not SPELL_IDS[name] then nextId = nextId + 1; SPELL_IDS[name] = nextId end; return SPELL_IDS[name] end
-local SPELL_NAMES = setmetatable({}, { __index = function(_, id) for n, i in pairs(SPELL_IDS) do if i == id then return n end end end })
+local RANKS = {}                                     -- higher-rank ids: id -> name (a rank upgrade keeps the name)
+local SPELL_NAMES = setmetatable({}, { __index = function(_, id) if RANKS[id] then return RANKS[id] end
+  for n, i in pairs(SPELL_IDS) do if i == id then return n end end end })
+-- a widget that takes any call (the drawing code's textures and animations); Create* hand back more of them
+local function tolerant()
+  return setmetatable({}, { __index = function(_, k)
+    if type(k) == 'string' and k:match('^Create') then return function() return tolerant() end end
+    if k == 'IsShown' or k == 'IsVisible' then return function() return false end end
+    return function() return nil end
+  end })
+end
 
 local W -- the current fake world
 local function newWorld(class, name)
-  W = { class = class, name = name, known = {}, slots = {}, macros = {}, bags = {}, cursor = nil, said = {} }
+  W = { class = class, name = name, known = {}, slots = {}, macros = {}, bags = {}, cursor = nil, said = {}, rank = {}, sounds = {} }
+  _G.GetActionTexture = function(s) if W.slots[s] then return 'icon' .. s end end
+  _G.PlaySound = function(k, ch) W.sounds[#W.sounds + 1] = tostring(k) .. '/' .. tostring(ch) end
+  _G.PlaySoundFile = function(f, ch) W.sounds[#W.sounds + 1] = tostring(f) .. '/' .. tostring(ch) end
+  _G.SOUNDKIT = { IG_QUEST_LIST_COMPLETE = 618 }
+  _G.EnumerateFrames = nil; _G.UIParent = nil; _G.UnitAffectingCombat = nil
+  W.frames = {}
   local function frame()
-    local f = {}
-    function f:RegisterEvent() end
-    function f:SetScript() end
+    local f = setmetatable({ ev = {} }, getmetatable(tolerant()))
+    function f:RegisterEvent(e) self.ev[e] = true end
+    function f:SetScript(k, fn) self[k] = fn end
     function f:HookScript() end
+    W.frames[#W.frames + 1] = f
     return f
   end
+  -- fire an event at every add-on frame that asked for it
+  W.fire = function(e, ...) for _, f in ipairs(W.frames) do if f.ev[e] and f.OnEvent then f:OnEvent(e, ...) end end end
   _G.CreateFrame = frame
   _G.UnitClass = function() return class:sub(1, 1) .. class:sub(2):lower(), class end
   _G.UnitName = function() return W.name end
@@ -28,7 +47,7 @@ local function newWorld(class, name)
   _G.SlashCmdList = {}
   _G.C_Timer = { After = function() end }
   _G.C_Spell = {
-    GetSpellInfo = function(n) return { spellID = spellId(n) } end,
+    GetSpellInfo = function(n) return { spellID = W.rank[n] or spellId(n) } end,
     GetSpellName = function(id) return SPELL_NAMES[id] end,
     PickupSpell = function(id) W.cursor = { 'spell', id } end,
   }
@@ -65,6 +84,46 @@ local function load(class, name, acct, char)
   return W
 end
 local function pad(m) SlashCmdList.OMASHUPAD(m or '') end
+
+-- a movable window for the layout tests: where it is, its scale, shown or not
+local function win(name, l, t, w, h)
+  local f = { pts = { { 'CENTER', nil, 'CENTER', 0, 0 } }, scale = 1, shown = true, l = l, t = t, w = w, h = h }
+  function f:GetNumPoints() return #self.pts end
+  function f:GetPoint(i) return unpack(self.pts[i]) end
+  function f:ClearAllPoints() self.pts = {} end
+  function f:SetPoint(...) self.pts[#self.pts + 1] = { ... } end
+  function f:SetScale(s) self.scale = s end
+  function f:GetScale() return self.scale end
+  function f:GetEffectiveScale() return self.scale end
+  function f:IsShown() return self.shown end
+  function f:IsVisible() return self.shown end
+  function f:GetEffectiveAlpha() return self.alpha or 1 end
+  function f:GetLeft() return self.l end
+  function f:GetHeight() return self.h end
+  function f:GetTop() return self.t end
+  function f:GetRight() return self.l and self.l + self.w end
+  function f:GetBottom() return self.t and self.t - self.h end
+  function f:GetWidth() return self.w end
+  function f:HookScript(e, fn) self.hooks = self.hooks or {}; self.hooks[e] = fn end
+  function f:SetAnchorType(a) self.anchor = a end
+  _G[name] = f
+  return f
+end
+local function layoutWorld()
+  local w = load('PALADIN', 'Bunji')
+  _G.C_Timer = { After = function(_, fn) fn() end }
+  _G.hooksecurefunc = function() end
+  _G.UIParent = { GetEffectiveScale = function() return 1 end }
+  _G.wipe = function(t) for k in pairs(t) do t[k] = nil end end
+  _G.unpack = unpack
+  _G.NotGameTooltipKroGamepadBags = nil; _G.KroGamepadBagsDoll = nil     -- left over from another test
+  _G.ShoppingTooltip1 = nil; _G.ShoppingTooltip2 = nil
+  w.merchant = win('MerchantFrame', 20, 700, 340, 440)
+  w.bags = win('KroGamepadBagsFrame', 900, 500, 300, 400)
+  w.tip = win('GameTooltip', 500, 400, 250, 120)
+  w.ah = win('ImprovedForeverAuctionBuy', 100, 700, 800, 500)
+  return w
+end
 
 -- slot numbers, as in OmaPad.lua
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
@@ -113,14 +172,15 @@ tests['paladin: level 6 fills the pull, the seal and Holy Light once'] = functio
   learn({ 'Seal of Righteousness', 'Holy Light', 'Devotion Aura', 'Judgement', 'Blessing of Might', 'Holy Strike',
           'Seal of the Crusader', 'Divine Protection', 'Will to Survive', 'Perception' })
   pad()
-  eq(spellOn(1, 'RT', X), 'Judgement'); eq(spellOn(1, 'RT', Y), 'Holy Strike')
-  eq(spellOn(1, 'none', U), 'Seal of Righteousness', 'main seal'); eq(spellOn(1, 'none', D), nil, 'no second Righteousness yet')
-  eq(spellOn(1, 'none', L), 'Seal of the Crusader')
+  -- v4 (2026-11-27): RT is the whole attack, seal beside Judgement; Crusader on set 2
+  eq(spellOn(1, 'RT', X), 'Judgement'); eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
+  eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), nil, 'no second Righteousness yet')
+  eq(spellOn(2, 'LTRT', B), 'Seal of the Crusader', 'Crusader off the attack section')
   eq(spellOn(1, 'LT', X), 'Holy Light'); eq(spellOn(1, 'LT', Y), nil, 'no second Holy Light yet')
-  eq(spellOn(1, 'LT', D), 'Divine Protection')
-  eq(spellOn(1, 'RT', D), 'Will to Survive', 'stun break racial on the warlock racial button')
+  eq(spellOn(1, 'LT', A), 'Divine Protection')
+  eq(spellOn(1, 'LT', D), 'Will to Survive', 'racial on LT (getting out of trouble)')
   eq(spellOn(1, 'LT', U), 'Perception')
-  eq(spellOn(1, 'LTRT', D), 'Devotion Aura'); eq(spellOn(1, 'LTRT', B), 'Blessing of Might')
+  eq(spellOn(1, 'LTRT', B), 'Devotion Aura'); eq(spellOn(1, 'none', U), 'Blessing of Might', 'blessing on the bare D-pad')
   ok(GetMacroIndexByName('Meters') > 0, 'Meters macro made')
   eq(GetMacroIndexByName('PetFight'), 0, 'no demon macros on a paladin'); eq(GetMacroIndexByName('PetHome'), 0)
 end
@@ -130,9 +190,9 @@ tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+
   W.bags[3530] = 5; W.bags[6450] = 3                                -- wool, silk bandages
   learn({ 'First Aid', 'Cooking', 'Fishing', 'Holy Light' }); pad()
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
-  local a = W.slots[slotOf(2, 'LTRT', B)]
-  ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on set 2 LT+RT B')
-  eq(OmaPadCharDB.layoutV, 3, 'paladin layout v3')
+  local a = W.slots[slotOf(1, 'none', L)]
+  ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the bare D-pad left (v4)')
+  eq(OmaPadCharDB.layoutV, 5, 'paladin layout v5')
 end
 
 tests['paladin v3: Mastercraft and Polestar on/off on set 1 LT+RT left and right'] = function()
@@ -141,7 +201,7 @@ tests['paladin v3: Mastercraft and Polestar on/off on set 1 LT+RT left and right
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
   eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', R), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
-  ok(body and body:find('ui.shown', 1, true), 'toggles the guide window')
+  ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
   ok(mc == '/mc', 'Mastercraft opens its window')
 end
@@ -171,9 +231,10 @@ tests['new character: the game\'s own starting buttons are laid out by the add-o
   W.slots[slotOf(1, 'none', U)] = { 'spell', spellId('Will to Survive') }   -- the game put these here at creation
   W.slots[slotOf(1, 'none', D)] = { 'spell', spellId('Perception') }
   pad()
-  eq(spellOn(1, 'none', U), 'Seal of Righteousness', 'main seal button freed')
-  eq(spellOn(1, 'RT', D), 'Will to Survive', 'racial on its own button')
-  eq(spellOn(1, 'none', D), nil, 'starting extra cleared (Righteousness second copy waits for 20)')
+  eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
+  eq(spellOn(1, 'LT', D), 'Will to Survive', 'racial on its own button')
+  eq(spellOn(1, 'none', U), nil, 'starting extra cleared (no blessing known yet)')
+  eq(spellOn(1, 'none', D), nil, 'starting extra cleared (no bombs in the bags)')
   eq(#(OmaPadCharDB.check.dups), 0, 'no duplicates')
   eq(OmaPadCharDB.fresh, nil, 'one time only')
 end
@@ -184,12 +245,12 @@ tests['paladin: level 20 upgrades in place and the old spell drops to its second
   pad()
   learn({ 'Seal of Command', 'Flash of Light', 'Retribution Aura', 'Consecration', 'Exorcism', 'Blessing of Kings' })
   pad()
-  eq(spellOn(1, 'none', U), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'none', D), 'Seal of Righteousness', 'swap seal')
+  eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), 'Seal of Righteousness', 'swap seal')
   eq(spellOn(1, 'LT', X), 'Flash of Light'); eq(spellOn(1, 'LT', Y), 'Holy Light')
-  eq(spellOn(1, 'LTRT', D), 'Retribution Aura', 'aura upgraded')
-  eq(spellOn(1, 'RT', B), 'Consecration'); eq(spellOn(1, 'RT', A), 'Exorcism'); eq(spellOn(1, 'LTRT', A), 'Blessing of Kings')
+  eq(spellOn(1, 'LTRT', B), 'Retribution Aura', 'aura upgraded')
+  eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', A), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Might -> Kings')
   learn({ 'Divine Shield' }); pad()
-  eq(spellOn(1, 'LT', D), 'Divine Shield', 'Divine Protection -> Divine Shield')
+  eq(spellOn(1, 'LT', A), 'Divine Shield', 'Divine Protection -> Divine Shield')
 end
 
 tests['paladin: a button he changes is his for good'] = function()
@@ -268,6 +329,341 @@ tests['other classes: only the Meters macro, no buttons'] = function()
   ok(not any, 'no buttons placed'); ok(GetMacroIndexByName('Meters') > 0)
 end
 
+tests['layouts: a vendor closed in combat is put back when combat ends; tooltips go free at once'] = function()
+  local w = layoutWorld()
+  w.fire('MERCHANT_SHOW')
+  ok(w.bags.scale == 0.9, 'bags at 90% beside the vendor')
+  local combat = true; _G.InCombatLockdown = function() return combat end
+  w.merchant.shown = false; w.fire('MERCHANT_CLOSED')
+  ok(w.bags.scale == 0.9, 'in combat nothing moves')
+  combat = false; w.fire('PLAYER_REGEN_ENABLED')
+  ok(w.bags.scale == 1 and w.bags.pts[1][1] == 'CENTER', 'combat over: bags back where they were')
+end
+tests['layouts: the auction house closing hands back to a vendor window still open, and ends cleanly'] = function()
+  local w = layoutWorld()
+  w.merchant.shown = false
+  w.fire('AUCTION_HOUSE_SHOW')
+  ok(w.ah.scale == 1.05 and w.bags.scale == 0.79, 'auction house layout')
+  w.merchant.shown = true                       -- the auctioneer's own window is still up
+  w.fire('AUCTION_HOUSE_CLOSED')
+  ok(w.ah.scale == 1 and w.ah.pts[1][1] == 'CENTER', 'auction house put back')
+  ok(w.bags.scale == 0.9, 'the open NPC window gets its layout')
+  w.merchant.shown = false; w.fire('MERCHANT_CLOSED')
+  ok(w.bags.scale == 1 and w.bags.pts[1][1] == 'CENTER', 'all back to normal')
+end
+tests['bags alone: their tooltip goes left of the bag window, the world tooltip is not touched'] = function()
+  local w = layoutWorld()
+  w.merchant.shown = false
+  local kt = win('NotGameTooltipKroGamepadBags', 1100, 600, 250, 120)
+  w.fire('PLAYER_ENTERING_WORLD')
+  OmaPadPutTipsForTest()
+  local p = kt.pts[1]
+  ok(p and p[1] == 'TOPRIGHT' and p[3] == 'TOPLEFT', 'anchored by its right edge')
+  ok(math.abs(p[4] - (900 * (1080 / 768) - 12) / (1080 / 768)) < 0.01, 'right edge 12 px left of the bags')
+  ok(w.tip.pts[1][1] == 'CENTER', 'GameTooltip left alone')
+end
+tests['bags alone: the game tooltip moves when the bag window owns it, not otherwise'] = function()
+  local w = layoutWorld()
+  w.merchant.shown = false
+  local back
+  w.tip.NineSlice = { SetCenterColor = function(_, r, g, b, a) back = a end }
+  w.tip.GetOwner = function() return w.owner end
+  w.fire('PLAYER_ENTERING_WORLD')
+  w.owner = UIParent; OmaPadPutTipsForTest()
+  ok(w.tip.pts[1][1] == 'CENTER', 'a world tooltip stays put')
+  w.owner = w.bags; OmaPadPutTipsForTest()
+  local p = w.tip.pts[1]
+  ok(p and p[1] == 'TOPRIGHT' and p[3] == 'TOPLEFT', 'the bag item tooltip goes left of the bags')
+  ok(back == 1, 'solid backing (Joshua 2026-11-27: opaque, chat showed through at 90%)')
+end
+tests['bags alone: a vendor layout left on with no vendor window open lets go, the bag tooltip goes left of the bags'] = function()
+  local w = layoutWorld()
+  w.tip.GetOwner = function() return w.bags end
+  w.fire('MERCHANT_SHOW')                       -- vendor layout on
+  ok(w.bags.scale == 0.9, 'vendor layout')
+  w.merchant.shown = false                      -- the window went without a closing event
+  OmaPadPutTipsForTest()
+  local p = w.tip.pts[1]
+  ok(p and p[1] == 'TOPRIGHT' and p[3] == 'TOPLEFT', 'bag tooltip left of the bags, not the auction spot')
+  ok(w.bags.scale == 1, 'the bags put back')
+end
+tests['layouts: an NPC window kept shown but faded out does not count as open'] = function()
+  local w = layoutWorld()
+  w.tip.GetOwner = function() return w.bags end
+  w.merchant.alpha = 0
+  w.fire('MERCHANT_SHOW')
+  ok(w.bags.scale == 1, 'no vendor layout for an invisible window')
+  OmaPadPutTipsForTest()
+  ok(w.tip.pts[1][1] == 'TOPRIGHT', 'bag tooltip left of the bags')
+end
+tests['bags alone: with the character panel open, the tooltip goes left of it, not onto it'] = function()
+  local w = layoutWorld()
+  w.merchant.shown = false
+  w.tip.GetOwner = function() return w.bags end
+  win('KroGamepadBagsDoll', 600, 500, 290, 400)
+  w.fire('PLAYER_ENTERING_WORLD')
+  OmaPadPutTipsForTest()
+  local p = w.tip.pts[1]
+  ok(p and math.abs(p[4] - (600 * (1080 / 768) - 12) / (1080 / 768)) < 0.01, 'right edge 12 px left of the character panel')
+end
+local PXT = 1080 / 768
+local function ahTips(header)
+  local w = layoutWorld()
+  w.merchant.shown = false
+  w.fire('AUCTION_HOUSE_SHOW')
+  w.bags.t, w.bags.h = 740, 200   -- short bags: room for the stack under them
+  local c1 = win('ShoppingTooltip1', 600, 600, 250, 100); local c2 = win('ShoppingTooltip2', 600, 480, 250, 100)
+  if header then c1.CompareHeader = header end
+  return w, c1, c2
+end
+-- the bag window's right edge and bottom in TV px (the AH stack lines up under it, right-aligned, 8 px down)
+local function bagEdge(w)
+  local b = w.bags; local e = (b.GetEffectiveScale and b:GetEffectiveScale() or 1) * PXT
+  return b:GetLeft() * e, 1080 - b:GetBottom() * e
+end
+tests['auction house: the Equipped boxes go on top under the bags, right-aligned, the item under the last one'] = function()
+  local w, c1, c2 = ahTips()
+  OmaPadPutTipsForTest()
+  local r, btm = bagEdge(w)
+  local p = c1.pts[1]
+  ok(p[1] == 'TOPLEFT' and p[3] == 'TOPLEFT', 'first compare box left-aligned')
+  ok(math.abs(p[4] - r / PXT / 0.9) < 0.01, 'left edge on the bag window\'s left edge')
+  ok(math.abs(p[5] + (btm + 34 + 28) / PXT / 0.9) < 0.01, '8 px under the bags, pushed down by the 28 px tab (no header)')
+  ok(c2.pts[1][1] == 'TOPLEFT' and c2.pts[1][3] == 'BOTTOMLEFT', 'second box under the first, left-aligned')
+  local m = w.tip.pts[1]
+  ok(m[1] == 'TOPLEFT' and m[3] == 'BOTTOMLEFT', 'item tooltip under the last compare box')
+  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 12 / PXT / 0.9)) < 0.01, 'left-aligned, 12 px under it')
+end
+tests['auction house: no compare box, the item tooltip sits under the bags, right-aligned'] = function()
+  local w, c1, c2 = ahTips(); c1.shown = false; c2.shown = false
+  OmaPadPutTipsForTest()
+  local r, btm = bagEdge(w)
+  local m = w.tip.pts[1]
+  ok(m[1] == 'TOPLEFT' and math.abs(m[4] - r / PXT / 0.9) < 0.01 and math.abs(m[5] + (btm + 34) / PXT / 0.9) < 0.01, 'under the bags, left edges level')
+  ok(c1.pts[1][1] == 'CENTER', 'compare boxes untouched')
+end
+tests['auction house: a two-hander shows one Equipped box (the first sums both hands)'] = function()
+  local w, c1, c2 = ahTips()
+  local hidden = false; c2.Hide = function() hidden = true; c2.shown = false end
+  w.tip.GetItem = function() return 'Fishing Pole', 'item:6256' end
+  local was = _G.GetItemInfoInstant; _G.GetItemInfoInstant = function() return 6256, 'Weapon', 'Fishing Poles', 'INVTYPE_2HWEAPON' end
+  OmaPadPutTipsForTest()
+  _G.GetItemInfoInstant = was
+  ok(hidden, 'second Equipped box hidden')
+  local m = w.tip.pts[1]
+  ok(m[3] == 'BOTTOMLEFT' and math.abs(m[4] - c1.l) < 0.01, 'item tooltip straight under the first box')
+end
+tests['auction house: tall bags, no room under them: the stack goes left of the bags, tops level'] = function()
+  local w, c1 = ahTips()
+  w.bags.t, w.bags.h = 740, 640   -- the bag window reaches near the bottom of the screen
+  OmaPadPutTipsForTest()
+  local e = PXT
+  local p = c1.pts[1]
+  ok(p[1] == 'TOPRIGHT', 'right edge anchored: grows left')
+  ok(math.abs(p[4] - (900 * 0.79 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
+end
+tests['auction house: the spot settles one way per tooltip and never flips back (the AH re-shows it ~5 times a second)'] = function()
+  local w, c1 = ahTips()
+  local link = 'item:1'; w.tip.GetItem = function() return 'Thing', link end
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'short: under the bags')
+  w.tip.h = 900                                   -- the lines fill in: no room under the bags
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'tall: left of the bags')
+  w.tip.h = 120                                   -- a refresh measures it short again
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: stays left of the bags, no flip back')
+  link = 'item:2'                                 -- another item gets its own spot
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'next item: decided afresh')
+end
+tests['auction house: placed the moment the game shows it, without deciding on the last item\'s size'] = function()
+  local w, c1 = ahTips()
+  local later = {}; _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+  local link = 'item:1'; w.tip.GetItem = function() return 'Thing', link end
+  w.tip.h = 900                                   -- still the last, tall item's size when the game shows the new one
+  c1.pts = { { 'CENTER', nil, 'CENTER', 0, 0 } }
+  ok(GameTooltip.hooks and GameTooltip.hooks.OnShow, 'hooked')
+  GameTooltip.hooks.OnShow()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'placed at once, under the bags, before any timer: ' .. tostring(c1.pts[1][1]))
+  w.tip.h = 120; for _, fn in ipairs(later) do fn() end
+  ok(c1.pts[1][1] == 'TOPLEFT', 'next frame, real size: still under the bags (the stale size decided nothing)')
+end
+tests['compare tab: measured from the box header when it has one'] = function()
+  local h = { GetTop = function() return nil end, GetHeight = function() return 30 end, GetEffectiveScale = function() return 0.9 end,
+              IsShown = function() return true end }
+  local w, c1 = ahTips(h)
+  OmaPadPutTipsForTest()
+  local tab = 30 * 0.9 * PXT
+  local _, btm = bagEdge(w)
+  ok(math.abs(c1.pts[1][5] + (btm + 34 + tab) / PXT / 0.9) < 0.01, 'pushed down by the header height: ' .. tostring(c1.pts[1][5]))
+  -- the bags use the same math
+  local w2 = layoutWorld(); w2.merchant.shown = false; w2.tip.GetOwner = function() return w2.bags end
+  local b1 = win('ShoppingTooltip1', 600, 600, 250, 100); b1.CompareHeader = h; win('ShoppingTooltip2', 0, 0, 1, 1).shown = false
+  w2.fire('PLAYER_ENTERING_WORLD'); OmaPadPutTipsForTest()
+  ok(math.abs(b1.pts[1][5] + (1080 - 500 * PXT + tab) / PXT) < 0.01, 'bags: first box pushed down by the same tab')
+end
+tests['apply waits while he drags something'] = function()
+  local w = load('PALADIN', 'Bunji'); w.cursor = { 'item', 6948 }
+  local later = 0; _G.C_Timer = { After = function() later = later + 1 end }
+  pad(''); ok(w.cursor and w.cursor[2] == 6948, 'what he holds stays on the cursor')
+end
+
+-- ---------- a spell lands on the pad (sheet 26) ----------
+-- a clock for C_Timer: run(ms) moves time on and runs what came due, in order
+local function clockWorld(class)
+  local w = load(class or 'PALADIN', 'Bunji', {}, nil)
+  local q, now = {}, 0
+  _G.C_Timer = { After = function(d, fn) q[#q + 1] = { t = now + d * 1000, fn = fn, n = #q } end }
+  w.run = function(ms)
+    local stop = now + (ms or 60000)
+    while true do
+      table.sort(q, function(a, b) if a.t ~= b.t then return a.t < b.t end return a.n < b.n end)
+      local nx = q[1]; if not nx or nx.t > stop then break end
+      table.remove(q, 1); now = nx.t; nx.fn()
+    end
+    now = stop
+  end
+  local combat = false
+  w.combat = function(v) combat = v end
+  _G.InCombatLockdown = function() return combat end
+  w.log = function() return table.concat(OmaPadLand.log, ' ') end
+  return w
+end
+local function lvl6(w) learn({ 'Seal of Righteousness', 'Holy Light', 'Judgement', 'Devotion Aura', 'Divine Protection' }); pad(); w.run() end
+
+tests['landing: spells learned at a trainer wait until the trainer window closes'] = function()
+  local w = clockWorld(); lvl6(w)
+  eq(w.log(), '', 'the first look only takes notes')
+  w.fire('TRAINER_SHOW')
+  learn({ 'Hammer of Justice' }); pad(); w.run(10000)
+  eq(w.log(), '', 'nothing while the trainer is open')
+  learn({ 'Lay on Hands' })                                  -- learned just before closing: not looked at yet
+  w.fire('TRAINER_CLOSED'); w.run()
+  local s1, s2 = slotOf(1, 'RT', U), slotOf(1, 'LT', R)
+  eq(w.log(), 'start layer:11 new:' .. s1 .. ' layer:12 new:' .. s2 .. ' end', 'both play once the window closes, RT before LT')
+  eq(#w.sounds, 1, 'one fanfare for the whole batch')
+end
+
+tests['landing: a spell from a quest or tome plays right away'] = function()
+  local w = clockWorld(); lvl6(w)
+  learn({ 'Hammer of Justice' }); pad(); w.run(1000)
+  ok(w.log():find('new:' .. slotOf(1, 'RT', U), 1, true), 'played within a second: ' .. w.log())
+  w.run(); ok(w.log():find('end', 1, true), 'and ends')
+  eq(#w.sounds, 1, 'one chime'); eq(w.sounds[1], 'Interface\\AddOns\\OmaPad\\sounds\\fanfare.ogg/SFX', 'the fanfare on the SFX channel')
+end
+
+tests['landing: order bare pad, RT, LT, LT+RT, set 2; upgrades of a layer together, left to right'] = function()
+  local w = clockWorld()
+  local S = function(set, bar, b) return slotOf(set, bar, b) end
+  local steps = OmaPadLand.plan({ { kind = 'new', slot = S(2, 'none', U) }, { kind = 'up', slot = S(1, 'RT', B) },
+    { kind = 'new', slot = S(1, 'LTRT', X) }, { kind = 'new', slot = S(1, 'LT', A) }, { kind = 'up', slot = S(1, 'RT', X) },
+    { kind = 'new', slot = S(1, 'RT', Y) }, { kind = 'new', slot = S(1, 'none', D) } })
+  local out = {}
+  for _, st in ipairs(steps) do out[#out + 1] = st.kind == 'new' and ('n' .. st.slot) or ('u' .. table.concat(st.slots, ',')) end
+  eq(table.concat(out, ' '), table.concat({ 'n' .. S(1, 'none', D), 'n' .. S(1, 'RT', Y), 'u' .. S(1, 'RT', X) .. ',' .. S(1, 'RT', B),
+    'n' .. S(1, 'LT', A), 'n' .. S(1, 'LTRT', X), 'n' .. S(2, 'none', U) }, ' '))
+end
+
+tests['landing: new spell vs rank upgrade; a spell only moving buttons does not play'] = function()
+  local w = clockWorld(); lvl6(w)
+  W.rank['Holy Light'] = 5001; RANKS[5001] = 'Holy Light'      -- Holy Light rank 2
+  learn({ 'Seal of Command' }); pad(); w.run()                 -- Command takes RT Y; Righteousness moves to RT R
+  local cmd, hl = slotOf(1, 'RT', Y), slotOf(1, 'LT', X)
+  eq(spellOn(1, 'RT', R), 'Seal of Righteousness')
+  eq(w.log(), 'start layer:11 new:' .. cmd .. ' layer:12 up:' .. hl .. ' end')
+  eq(#w.sounds, 1, 'chime for the new spell only')
+  w.fire('LEARNED_SPELL_IN_TAB', spellId('Judgement')); pad(); w.run()   -- the game says a known spell got a rank
+  ok(w.log():find('up:' .. slotOf(1, 'RT', X), 1, true), 'learned event counts as an upgrade: ' .. w.log())
+end
+
+tests['landing: never in a fight; it waits for the fight to end, and a fight or a button ends one playing'] = function()
+  local w = clockWorld(); lvl6(w)
+  learn({ 'Hammer of Justice' }); pad(); w.combat(true); w.run()
+  eq(w.log(), '', 'waits in combat')
+  w.combat(false); w.fire('PLAYER_REGEN_ENABLED'); w.run()
+  ok(w.log():find('new:', 1, true), 'played after the fight: ' .. w.log())
+  OmaPadLand.log = {}
+  learn({ 'Lay on Hands', 'Blessing of Protection' }); pad(); w.run(800)
+  w.fire('PLAYER_STARTED_MOVING')
+  eq(OmaPadLand.running, false); ok(w.log():find('stop:button', 1, true), 'moving ends it: ' .. w.log())
+  w.run(); ok(not w.log():find('end', 1, true), 'nothing left playing')
+end
+
+tests['landing: /omapad landtest plays a sample landing and upgrade, /omapad sound sets the chime'] = function()
+  local w = clockWorld(); lvl6(w)
+  eq(SLASH_OMASHUPAD2, '/omapad')
+  -- a pad the drawing can find: the game's buttons show their action and place
+  _G.UIParent = tolerant(); getmetatable(UIParent).__index = function(_, k) if k == 'GetEffectiveScale' then return function() return 1 end end return function() end end
+  local btns = {}
+  for b = 0, 7 do
+    local f = tolerant(); local mt = getmetatable(f)
+    local fx, fy = 300 + b * 60, 200
+    rawset(f, 'action', b < 4 and 181 + b or 193 + b)
+    rawset(f, 'GetCenter', function() return fx, fy end); rawset(f, 'GetEffectiveScale', function() return 1 end)
+    rawset(f, 'GetWidth', function() return 50 end); rawset(f, 'IsVisible', function() return true end)
+    btns[#btns + 1] = f
+  end
+  _G.EnumerateFrames = function(prev) if not prev then return btns[1] end; for i, f in ipairs(btns) do if f == prev then return btns[i + 1] end end end
+  pad('landtest'); w.run()
+  local L = w.log()
+  ok(L:find('new:', 1, true) and L:find('up:', 1, true) and L:find('end', 1, true), 'sample played: ' .. L)
+  eq(OmaPadDB.landCheck.found, 8, 'found the pad buttons'); eq(OmaPadDB.landCheck.err, nil, 'drawing ran clean')
+  pad('sound 3337'); eq(OmaPadDB.landSound, 3337); eq(w.sounds[#w.sounds], '3337/SFX', 'played to hear it')
+  pad('sound default'); eq(OmaPadDB.landSound, nil); ok(w.sounds[#w.sounds]:find('fanfare.ogg', 1, true), 'back to the fanfare')
+end
+-- ---------- scenic mode (sheet 33) ----------
+local function scenicWorld()
+  local w = load('PALADIN', 'Bunji', {}, nil)
+  local ui = { alpha = 1 }; function ui:SetAlpha(a) self.alpha = a end
+  local mm = { ign = false }; function mm:SetIgnoreParentAlpha(v) self.ign = v end
+  _G.UIParent, _G.MinimapCluster = ui, mm
+  _G.UnitExists = function() return w.target end
+  w.ui, w.mm = ui, mm
+  w.drv = function() local f = OmaPadScenic.drv; return rawget(f, 'OnUpdate') and f or nil end
+  w.tick = function(sec) for _ = 1, math.ceil(sec / 0.05) do local f = w.drv(); if not f then return end; f.OnUpdate(f, 0.05) end end
+  return w
+end
+tests['scenic: the spyglass fades everything but the minimap, and back'] = function()
+  local w = scenicWorld()
+  pad('scenic'); eq(w.mm.ign, true, 'minimap stops following the fade at once')
+  w.tick(0.3); ok(w.ui.alpha > 0 and w.ui.alpha < 1, 'mid-fade: ' .. w.ui.alpha)
+  w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
+  pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
+end
+tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) fades with it and comes back as it was'] = function()
+  local w = scenicWorld()
+  local bg = { a = 1, ign = true }; function bg:IsIgnoringParentAlpha() return self.ign end
+  local hooksFn; _G.hooksecurefunc = function(t, name, fn) if t == bg and name == 'SetAlpha' then hooksFn = fn end end
+  function bg:SetAlpha(v) self.a = v; if hooksFn then hooksFn(self, v) end end
+  _G.CompactPartyFrameMember1 = { background = bg }
+  pad('scenic'); w.tick(1); eq(bg.a, 0, 'faded with the screen')
+  bg:SetAlpha(1); eq(bg.a, 0, 'BetterBlizzFrames setting it back is undone while scenic is on')
+  pad('scenic'); w.tick(1); eq(bg.a, 1, 'back'); bg:SetAlpha(1); eq(bg.a, 1, 'its own setting works again')
+  _G.CompactPartyFrameMember1 = nil
+end
+tests['scenic: danger brings it back; clearing a target does not'] = function()
+  local w = scenicWorld()
+  pad('scenic'); w.tick(1)
+  w.target = nil; w.fire('PLAYER_TARGET_CHANGED'); w.tick(1); eq(w.ui.alpha, 0, 'no target: stays scenic')
+  w.target = true; w.fire('PLAYER_TARGET_CHANGED'); w.tick(1); eq(w.ui.alpha, 1, 'targeting brings it back')
+  pad('scenic'); w.tick(1); w.fire('PLAYER_REGEN_DISABLED'); w.tick(0.25); eq(w.ui.alpha, 1, 'a fight brings it back fast')
+  pad('scenic'); w.tick(1); w.fire('GOSSIP_SHOW'); w.tick(1); eq(w.ui.alpha, 1, 'talking to someone brings it back')
+end
+tests['scenic: will not start in a fight; the Scenic macro is made'] = function()
+  local w = scenicWorld()
+  _G.InCombatLockdown = function() return true end
+  pad('scenic'); w.tick(1); eq(w.ui.alpha, 1, 'stays'); ok(W.said[#W.said]:find('not in a fight', 1, true))
+  _G.InCombatLockdown = function() return false end
+  pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
+  local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
+end
+tests['paladin v5: Scenic lands on LT+RT down; his own button there stays'] = function()
+  local w = load('PALADIN', 'Bunji', {}, nil); pad('')
+  local a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', D)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[2] == 4242, 'his button kept')
+end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
 for _, n in ipairs(names) do
