@@ -125,7 +125,7 @@ tests['clock: changes on the minute only, day row by day and night row at night'
 end
 tests['name: the plaque fits the name; a short name gets a short plaque, the longest shrinks a little and fits'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.nameSize, 38 * S, 'design size'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
+  eq(OmaMap.nameSize, math.floor(38 * S + 0.5), 'design size, whole pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
   local function plaqueW() return OmaMap.pw end
   local ruins = plaqueW(); ok(ruins > 120 and ruins < 568, 'between the limits: ' .. ruins)
   W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end

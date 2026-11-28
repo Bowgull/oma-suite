@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.0' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.6.1' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -64,16 +64,18 @@ for i = 1, 4 do cards[i] = tex(face, 'ARTWORK', 0, 'cards', true) end
 local colon = tex(face, 'ARTWORK', 0, 'cards', true)
 M.cards, M.colon, M.back, M.front, M.plaque, M.housing = cards, colon, back, front, plaque, housing
 
--- the name, engraved in silver ("A"): the cut below right, a gilt glint where the light from the top left catches the
--- upper edges, then the silver itself
+-- the name, engraved in silver ("A"). Light comes from the top left, so in a cut letter the wall on the top-left side
+-- is in shadow and the lip on the bottom-right side catches a little light (2026-11-28 fix: the first version had it
+-- the other way round, a drop shadow, and read as raised text: "it almost looks like it's being raised").
+-- Whole-pixel size and position so the game draws the letters sharp (13.5 px text was being smoothed).
 local cut = face:CreateFontString(nil, 'OVERLAY', nil, 2)
 local glint = face:CreateFontString(nil, 'OVERLAY', nil, 3)
 local name = face:CreateFontString(nil, 'OVERLAY', nil, 4)
 local NAMES = { cut, glint, name }
 for _, fs in ipairs(NAMES) do fs:SetWordWrap(false); fs:SetJustifyH('CENTER'); fs:SetShadowOffset(0, 0) end
-cut:SetTextColor(0.012, 0.004, 0, 0.9)
-glint:SetTextColor(1, 0.87, 0.63, 0.45)
-name:SetTextColor(0.84, 0.81, 0.71)
+cut:SetTextColor(0.008, 0.004, 0, 0.92)
+glint:SetTextColor(1, 0.925, 0.784, 0.2)
+name:SetTextColor(0.89, 0.86, 0.76)
 M.name, M.cut, M.glint = name, cut, glint
 
 local scale = 0
@@ -187,11 +189,11 @@ end
 -- the name at its size; long ones shrink a little, never below 80 %
 function M.setName(text)
   if scale == 0 or not text then return end
-  local size = px(NAME.size)
+  local size = math.floor(px(NAME.size) + 0.5)
   setFont(size); for _, fs in ipairs(NAMES) do fs:SetWidth(0); fs:SetText(text) end
   local maxw = px(PLQ.wmax - 2 * PLQ.namepad + 6)
   local tries = 0
-  while name:GetStringWidth() > maxw and tries < 5 do size = size * 0.95; setFont(size); tries = tries + 1 end
+  while name:GetStringWidth() > maxw and tries < 3 do size = size - 1; setFont(size); tries = tries + 1 end
   M.zone, M.nameSize = text, size
 end
 function M.wantWidth()
@@ -208,9 +210,9 @@ function M.place()
   face:ClearAllPoints(); face:SetAllPoints(Minimap); face:SetFrameLevel(lvl + 2)
   at(base, BASE.x, BASE.y, BASE.w, BASE.h)
   local ny = PLQ.y + PLQ.pad + PLQ.ph / 2 + 1
-  name:ClearAllPoints(); name:SetPoint('CENTER', Minimap, 'TOPLEFT', px(MAPW / 2), -px(ny))
-  cut:ClearAllPoints(); cut:SetPoint('CENTER', name, 'CENTER', 1, -1)
-  glint:ClearAllPoints(); glint:SetPoint('CENTER', name, 'CENTER', -1, 1)
+  name:ClearAllPoints(); name:SetPoint('CENTER', Minimap, 'TOPLEFT', math.floor(px(MAPW / 2) + 0.5), -math.floor(px(ny) + 0.5))
+  cut:ClearAllPoints(); cut:SetPoint('CENTER', name, 'CENTER', -1, 1)        -- the shadowed wall, above left
+  glint:ClearAllPoints(); glint:SetPoint('CENTER', name, 'CENTER', 1, -1)    -- the lit lip, below right
   M.clock(true); M.zoneText(true)
   M.publish()
 end
