@@ -557,9 +557,8 @@ local function newFace(round)
   -- then the next spell, smooth, slow"): its own frame, moved every frame by OnUpdate (exact, smooth, no snapping)
   local fl = CreateFrame('Frame', nil, UIParent); fl:SetFrameStrata('DIALOG'); fl:EnableMouse(false); fl:Hide()
   fl.icon = fl:CreateTexture(nil, 'ARTWORK'); fl.icon:SetAllPoints(fl)
-  fl.shadow = fl:CreateTexture(nil, 'BACKGROUND'); setTex(fl.shadow, TEX.glow); fl.shadow:SetVertexColor(0, 0, 0); fl.shadow:SetAlpha(0)
-  fl.halo = fl:CreateTexture(nil, 'BACKGROUND', nil, 1); setTex(fl.halo, TEX.glow); fl.halo:SetBlendMode('ADD'); fl.halo:SetVertexColor(unpack(GOLD))
-  for _, t in ipairs({ fl.icon, fl.halo, fl.shadow }) do if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end end
+  fl.shadow = fl:CreateTexture(nil, 'BACKGROUND'); fl.shadow:SetTexture(ROUND_MASK); fl.shadow:SetVertexColor(0, 0, 0); fl.shadow:SetAlpha(0)
+  for _, t in ipairs({ fl.icon, fl.shadow }) do if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end end
   if round and fl.CreateMaskTexture then
     pcall(function() local m = fl:CreateMaskTexture(); m:SetTexture(ROUND_MASK, 'CLAMPTOBLACKADDITIVE', 'CLAMPTOBLACKADDITIVE'); m:SetAllPoints(fl); fl.icon:AddMaskTexture(m) end)
   end
@@ -762,7 +761,7 @@ function Draw.pop(slot, alone, at)
   end
   if not btn then land(); return end
   fl:SetParent(btn:GetParent()); fl:SetFrameStrata('DIALOG'); fl:SetFrameLevel((btn:GetFrameLevel() or 1) + 30)
-  fl.icon:SetTexture(tex); fl.halo:SetSize(size * 1.9, size * 1.9); fl.halo:ClearAllPoints(); fl.halo:SetPoint('CENTER', fl)
+  fl.icon:SetTexture(tex)
   fl.shadow:ClearAllPoints(); fl.shadow:SetPoint('CENTER', btn, 'CENTER', 0, -size * 0.1)
   local total = FLY.appear + FLY.rest + FLY.glide
   local t0 = GetTime and GetTime() or 0
@@ -794,7 +793,7 @@ function Draw.pop(slot, alone, at)
     end
     local y, sc, a, halo, sh = frameAt(ms)
     self:ClearAllPoints(); self:SetPoint('CENTER', btn, 'CENTER', 0, y); self:SetSize(size * sc, size * sc); self:SetAlpha(a)
-    self.halo:SetAlpha(halo); fl.shadow:SetSize(size * (1.6 - 0.4 * sh), size * 0.5); fl.shadow:SetAlpha(sh)
+    fl.shadow:SetSize(size * (1.6 - 0.4 * sh), size * 0.5); fl.shadow:SetAlpha(sh)
   end)
   fl:SetAlpha(0); fl:Show()
 end
