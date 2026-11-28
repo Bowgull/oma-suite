@@ -976,6 +976,9 @@ local RIGHT, TOP, W, DH, GAP, TH = -16, -270, 300, 190, 30, 140   -- UI units (1
 local function detailsWin() local d = _G.Details; return d and d.GetInstance and d:GetInstance(1) end
 local function placeMeters()
   local s = UIParent:GetEffectiveScale()
+  local TOP = TOP                                  -- under OmaMap's apron when OmaMap says where it ends (2026-11-28)
+  local om = rawget(_G, 'OmaMap')
+  if om and type(om.bottom) == 'number' then TOP = math.min(TOP, -(om.bottom + 12) + 20) end
   local w = detailsWin()
   if w and w.baseframe then
     pcall(function()
