@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: OmaMap
-## Notes: A rich carved wood frame round a rounded-square minimap, an N, the zone on a plaque, a glowing letter for mail. Joshua's Oma suite.
+## Notes: A dark wood and silver frame round a square minimap, a diamond N, the zone on a wood sign, the wax seal for mail. All art is the game's own. Joshua's Oma suite.
 ## Author: Omashu
-## Version: 0.2.0
-## X-License: GPL-3.0 (the frame and mask art are Forever Minimap's, by TomLabs; see NOTICE.md)
+## Version: 0.3.0
+## X-License: MIT
 OmaMap.lua
