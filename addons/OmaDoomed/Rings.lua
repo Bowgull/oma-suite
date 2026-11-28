@@ -58,7 +58,8 @@ end
 -- others close up in their order, and it slots back into its place when it lands. Three rows flow identically: the
 -- ending glow (halo), the bands (ring) and the icons and numbers (main, a child of ring so it draws above).
 local function groupByKey(key) for _, g in ipairs(R.GROUPS) do if g.key == key then return g end end end
-local function seatRow(c, kind)
+-- list: the mob list's row (its seats' icons take the mouse, for their tooltips)
+local function seatRow(c, kind, list)
   pcall(c.SetEditModePreviewEnabled, c, false)
   c:SetFlowLayoutAnchorPoint('BOTTOMLEFT')
   c:SetFlowLayoutGrowthDirection(1, 1)
@@ -66,7 +67,7 @@ local function seatRow(c, kind)
   for _, key in ipairs(R.SEATS) do
     local g = groupByKey(key)
     if g then
-      local init = kind == 'halo' and R.haloFor(key) or g[kind]
+      local init = kind == 'halo' and R.haloFor(key) or (list and kind == 'main' and g.mainList) or g[kind]
       local ok, err = pcall(c.AddAuraGroup, c, key, g.filter, { initializeFrame = init, candidateFilters = R.filtersFor(key),
         sortMethod = SORT, maxFrameCount = 1, layout = { groupSpacing = R.SEAT_GAP } })
       if not ok then log(kind .. ' seat ' .. key .. ' failed: ' .. tostring(err)); if kind ~= 'halo' then error(err) end end
@@ -99,7 +100,7 @@ local function newPair(gap, spare, flow, list)
     if seats then
       halo = CreateFrame('AuraContainer', nil, anchor, 'CustomAuraContainerTemplate'); seatRow(halo, 'halo')
       sring = CreateFrame('AuraContainer', nil, anchor, 'CustomAuraContainerTemplate'); seatRow(sring, 'ring')
-      smain = CreateFrame('AuraContainer', nil, sring, 'CustomAuraContainerTemplate'); seatRow(smain, 'main')
+      smain = CreateFrame('AuraContainer', nil, sring, 'CustomAuraContainerTemplate'); seatRow(smain, 'main', list)
     end
     local ring = CreateFrame('AuraContainer', nil, anchor, 'CustomAuraContainerTemplate')
     setupContainer(ring, 'ring', gap, seats, anchor)
@@ -472,7 +473,9 @@ local function start()
   R.db = db
   BC = ns.blizzard
   if db.othersAlpha then R.OTHERS_ALPHA = db.othersAlpha / 100; if db.othersAlpha == 0 then db.others = false end end
-  if db.othersMode == 'blizzard' then db.others = false; db.squares = 'all' elseif db.othersMode == 'rings' then db.others = true; db.squares = 'notmine' end
+  if db.othersMode == 'blizzard' then db.others = false; db.squares = 'all'
+  elseif db.othersMode == 'rings' then db.others = true; db.squares = 'notmine'
+  else db.others = false; db.squares = 'notmine' end   -- 'team' (default since 2026-11-17): team row and squares only
   db.saved = db.saved or {}; db.learned = db.learned or {}
   if not (C_UnitAuras and C_NamePlate and C_CurveUtil and C_StringUtil) then say('this client is missing the aura container APIs; the OmaDoomed rings are off.'); db = nil; R.db = nil; return end
   holder = CreateFrame('Frame', nil, UIParent); holder:Hide()
@@ -538,7 +541,7 @@ function ns.ringsApply(key)
   elseif key == 'size' or key == 'alpha' then for _, p in ipairs(pairsAll) do look(p) end; visible()
   elseif key == 'othersAlpha' then
     R.OTHERS_ALPHA = (db.othersAlpha or 55) / 100
-    setOthers(db.othersMode ~= 'blizzard' and (db.othersAlpha or 55) > 0)
+    setOthers(db.othersMode == 'rings' and (db.othersAlpha or 55) > 0)
     -- a slider sends every step: say it once
     if not toldReload then toldReload = true; say("other players' rings: a new strength shows after a /reload (0 hides them at once).") end
   elseif key == 'where' then
@@ -550,7 +553,7 @@ function ns.ringsApply(key)
   elseif key == 'squares' then BC.squaresApply()
   elseif key == 'othersMode' then
     db.squares = db.othersMode == 'blizzard' and 'all' or 'notmine'; BC.squaresApply()
-    setOthers(db.othersMode ~= 'blizzard')
+    setOthers(db.othersMode == 'rings')
   end
 end
 
