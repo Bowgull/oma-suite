@@ -619,6 +619,13 @@ local function scenicWorld()
   local calls = {}
   local function rec(name) return setmetatable({ name = name }, { __index = function(_, k) return function(_, ...) calls[#calls + 1] = name .. ':' .. k .. ':' .. tostring((...)) end end }) end
   _G.UIParent, _G.MinimapCluster = rec('UIParent'), rec('MinimapCluster')
+  local function piece(name, shown) return setmetatable({ name = name }, { __index = function(_, k)
+    if k == 'IsShown' then return function() return shown end end
+    if k == 'GetAlpha' then return function() return 1 end end
+    if k == 'IsForbidden' then return function() return false end end
+    return function(_, ...) calls[#calls + 1] = name .. ':' .. k end end }) end
+  w.pieces = { piece('PlayerFrame', true), piece('ChatFrame1', true), piece('BagsHidden', false), MinimapCluster }
+  rawset(UIParent, 'GetChildren', function() return unpack(w.pieces) end)
   _G.UnitExists = function() return w.target end
   local groups = {}
   local function newGroup()
@@ -639,17 +646,19 @@ local function scenicWorld()
   local group = setmetatable({}, { __index = function(_, k) return groups[1] and groups[1][k] end })
   w.calls, w.group = calls, group
   w.groups = groups
-  w.on = function() return OmaPadScenic.on and groups[1] and groups[1].playing end
+  w.on = function() return OmaPadScenic.on end
   return w
 end
-tests['scenic: one short animation takes the whole screen to 0 and it stays there, the minimap ignores it; nothing else set on game frames'] = function()
+tests['scenic: only the pieces on screen fade, each by its own one-shot animation; the minimap and hidden frames are left alone'] = function()
   local w = scenicWorld()
-  pad('scenic'); ok(w.on(), 'held')
-  local hide, show = w.groups[1], w.groups[2]
-  eq(#hide.anims, 1, 'one animation'); eq(hide.anims[1].target, UIParent); eq(hide.anims[1].to, 0)
-  eq(hide.final, true, 'stays at 0 by itself, no per-frame work'); ok(hide.anims[1].dur <= 0.1, 'a snap, not a 24-hour loop')
-  pad('scenic'); ok(not w.on(), 'back'); eq(show.playing, true, 'the show snap plays'); eq(show.anims[1].to, 1); eq(show.final, true)
-  eq(table.concat(w.calls, ' '), 'MinimapCluster:SetIgnoreParentAlpha:true MinimapCluster:SetIgnoreParentAlpha:false', 'only the minimap flag, set and put back')
+  pad('scenic'); ok(OmaPadScenic.on, 'on')
+  local targets = {}
+  for _, g in ipairs(w.groups) do for _, a in ipairs(g.anims) do if a.to == 0 then targets[a.target.name or 'minimap'] = g end end end
+  ok(targets.PlayerFrame and targets.ChatFrame1, 'shown pieces fade'); ok(not targets.BagsHidden, 'hidden frames untouched')
+  for _, g in ipairs(w.groups) do for _, a in ipairs(g.anims) do ok(a.target ~= MinimapCluster, 'minimap never faded'); ok(a.target ~= UIParent, 'never the whole UIParent') end end
+  eq(targets.PlayerFrame.final, true, 'stays at 0 by itself'); ok(targets.PlayerFrame.playing, 'played')
+  pad('scenic'); ok(not OmaPadScenic.on, 'back'); ok(not targets.PlayerFrame.playing, 'hide stopped')
+  eq(table.concat(w.calls, ' '), '', 'nothing set on any game frame')
 end
 tests['scenic: danger brings it back; clearing a target does not'] = function()
   local w = scenicWorld()
