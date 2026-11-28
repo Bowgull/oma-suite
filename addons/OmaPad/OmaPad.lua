@@ -1605,11 +1605,17 @@ end
 local function probe(on)
   if not (OmaPadDB and OmaPadDB.scenicProbe ~= nil and debugprofilestop) then return end
   local rec = { on = on, at = date and date('%H:%M:%S'), ms = {} }
-  OmaPadDB.scenicProbe = rec
+  OmaPadDB.scenicProbe = OmaPadDB.scenicProbe or {}
+  if type(OmaPadDB.scenicProbe) ~= 'table' then OmaPadDB.scenicProbe = {} end
+  OmaPadDB.scenicProbe[on and 'enter' or 'leave'] = rec
   local last, n = debugprofilestop(), 0
   scenicDrv:SetScript('OnUpdate', function()
     local now = debugprofilestop(); n = n + 1; rec.ms[n] = math.floor(now - last + 0.5); last = now
-    if n >= 90 then scenicDrv:SetScript('OnUpdate', nil) end
+    if n >= 90 then
+      scenicDrv:SetScript('OnUpdate', nil)
+      local worst, sum = 0, 0; for _, v in ipairs(rec.ms) do worst = math.max(worst, v); sum = sum + v end
+      say(('scenic %s: worst frame %d ms, average %.0f ms over 90 frames'):format(on and 'in' or 'out', worst, sum / n))
+    end
   end)
 end
 function Scenic.set(on)
@@ -1654,7 +1660,7 @@ SlashCmdList.OMASHUPAD = function(m)
   if m == 'sim' then simulate(); return end
   if m == 'landtest' then Land.test(); return end
   if m == 'scenic' then Scenic.toggle(); return end
-  if m == 'scenicprobe on' then OmaPadDB.scenicProbe = false; say('scenic probe on: switch scenic, then /reload'); return end
+  if m == 'scenicprobe on' then OmaPadDB.scenicProbe = {}; say('scenic probe on: frame times print after each switch'); return end
   if m == 'scenicprobe off' then OmaPadDB.scenicProbe = nil; return end
   if m:match('^tipprobe') then OmaPadTipProbe.start(tonumber(m:match('(%d+)'))); return end
   if m:match('^sound') then
