@@ -684,13 +684,14 @@ tests['scenic: Polestar\'s NPC faces (3D models, own alpha) fade too and come ba
   local w = scenicWorld()
   local hooks = {}; _G.hooksecurefunc = function(t, name, fn) if name == 'SetAlpha' then hooks[t] = fn end end
   local function model(a) local m = { a = a }; function m:GetAlpha() return self.a end
-    function m:SetAlpha(v) self.a = v; if hooks[self] then hooks[self](self, v) end end; return m end
+    function m:SetAlpha(v) self.a = v; if hooks[self] then hooks[self](self, v) end end
+    m.ma = 1; function m:SetModelAlpha(v) self.ma = v end; return m end
   local m1, m2 = model(1), model(0.45)
   _G.PolestarTargetRow1, _G.PolestarTargetRow2 = { Model = m1 }, { Model = m2 }
   pad('scenic'); w.tick(0.3); ok(m1.a > 0 and m1.a < 1, 'fading with the screen: ' .. m1.a)
-  w.tick(0.4); eq(m1.a, 0, 'face gone'); eq(m2.a, 0, 'greyed face gone')
+  w.tick(0.4); eq(m1.a, 0, 'face gone'); eq(m2.a, 0, 'greyed face gone'); eq(m1.ma, 0, 'the 3D drawing too')
   m1:SetAlpha(0.45); eq(m1.a, 0, 'Polestar greying a row in scenic stays hidden')
-  pad('scenic'); w.tick(0.25); eq(m1.a, 0.45, 'back at what Polestar last set'); eq(m2.a, 0.45, 'greyed row back greyed')
+  pad('scenic'); w.tick(0.25); eq(m1.a, 0.45, 'back at what Polestar last set'); eq(m2.a, 0.45, 'greyed row back greyed'); eq(m1.ma, 1, 'drawing back')
   m1:SetAlpha(1); eq(m1.a, 1, 'Polestar in charge again')
   _G.PolestarTargetRow1, _G.PolestarTargetRow2 = nil, nil
 end

@@ -1820,6 +1820,9 @@ local function models(a)
           Scenic.setting = true; m:SetAlpha(own[m] * a); Scenic.setting = false
           if a >= 1 then own[m] = nil end
         end
+        -- the frame's alpha doesn't reach the 3D drawing itself (seen 2026-11-28: faces stayed, names faded);
+        -- SetModelAlpha does. Polestar never sets it, so 1 is its own value.
+        if m.SetModelAlpha then m:SetModelAlpha(a) end
       end)
     end
   end
