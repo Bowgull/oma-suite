@@ -2,7 +2,7 @@
 -- new-buff tooltip spot; 0.6: clock housing + name plaque sized to the name, with motion; all approved 2026-11-28).
 -- Blizzard's achievement wood with silver edging (upscaled 4x, the grain put back), silver filigree on all four corners,
 -- a silver diamond N inlaid in the top rail, and the bottom rail's centre dropping into an apron that holds a flip clock
--- behind glass (12-hour, no AM/PM, verdigris by day, amber by night) and the subzone inlaid in silver under it.
+-- behind glass (12-hour, no AM/PM, verdigris by day, indigo by night (0.9.1)) and the subzone inlaid in silver under it.
 -- Square map. The game's mail icon stays. Coordinates, day/night sun, the top zone bar, tracking, calendar, the game
 -- clock and the "7" menu are faded.
 --
@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.9.0' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.9.1' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -522,10 +522,42 @@ local function cardCoords(t, digit, night)
   local row = night and 1 or 0
   t:SetTexCoord(digit * CELL.w / CELL.tw, (digit + 1) * CELL.w / CELL.tw, row * CELL.h / CELL.th, (row + 1) * CELL.h / CELL.th)
 end
+-- ---- day and night from the real sky (Joshua 2026-11-28: "the orange only ever just kicked in. It's 10:30 at night.
+-- That is not when the sun sets"). The game's day and night follow the realm's clock, so OmaMap works out sunrise and
+-- sunset itself: NOAA's solar equations for the date, the laptop's own time zone, and a latitude and longitude kept
+-- in OmaMapDB.sun (set with /omamap sun <lat> <lon>; never in the add-on files). Without one it uses latitude 45 and
+-- the middle of the time zone, within about 20 minutes for most of it.
+local rad, deg = math.pi / 180, 180 / math.pi
+function M.utcOffset()                      -- local minus UTC, in minutes
+  local l, u = date('*t'), date('!*t')
+  if type(l) ~= 'table' or type(u) ~= 'table' then return 0 end
+  local m = (l.hour * 60 + l.min) - (u.hour * 60 + u.min)
+  if l.day ~= u.day then m = m + ((l.day > u.day or (l.day == 1 and u.day > 27)) and 1440 or -1440) end
+  return m
+end
+local MDAYS = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 }
+local function yday(t) return t.yday or (MDAYS[t.month or 1] + (t.day or 1)) end
+-- sunrise and sunset in local minutes after midnight (nil, nil when the sun never sets or never rises)
+function M.sunTimes(t, lat, lon, off)
+  local g = 2 * math.pi / 365 * (yday(t) - 1)
+  local eq = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g) - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
+  local decl = 0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g) - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g)
+    - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g)
+  local c = math.cos(90.833 * rad) / (math.cos(lat * rad) * math.cos(decl)) - math.tan(lat * rad) * math.tan(decl)
+  if c > 1 or c < -1 then return nil, nil end
+  local ha = math.acos(c) * deg
+  return 720 - 4 * (lon + ha) - eq + off, 720 - 4 * (lon - ha) - eq + off
+end
 function M.isNight()
-  local ok, day = pcall(function() return C_DateAndTime and C_DateAndTime.IsDayTime and C_DateAndTime.IsDayTime() end)
-  if not ok or day == nil or secret(day) then local h = tonumber(date('%H')); return h < 7 or h >= 19 end
-  return not day
+  local t = date('*t'); if type(t) ~= 'table' then return false end
+  local off = M.utcOffset()
+  local s = OmaMapDB and OmaMapDB.sun
+  local lat = s and tonumber(s.lat) or 45
+  local lon = s and tonumber(s.lon) or (off / 4)          -- the time zone's middle: 15 degrees an hour
+  local rise, set = M.sunTimes(t, lat, lon, off)
+  if not rise then return false end
+  local now = t.hour * 60 + t.min
+  return now < rise or now >= set
 end
 function M.digits(h24, mins)
   local h = h24 % 12; if h == 0 then h = 12 end
@@ -534,6 +566,7 @@ end
 local shown
 function M.clock(force)
   local t = date('*t')
+  M.night = M.isNight()
   local night = M.night
   local key = t.hour * 60 + t.min + (night and 10000 or 0)
   if key == shown and not force then return end
@@ -544,13 +577,11 @@ function M.clock(force)
   local row = night and 1 or 0
   colon:SetTexCoord(CELL.colonX / CELL.tw, (CELL.colonX + CELL.colonW) / CELL.tw, row * CELL.h / CELL.th, (row + 1) * CELL.h / CELL.th)
   M.time = d
+  local turned = M.shownNight ~= nil and M.shownNight ~= night; M.shownNight = night
   M.setGrow(d[1] == BLANK and 0 or 1, first)
-  if first then M.layoutClock() end
+  if first or turned then M.layoutClock() end          -- the glass's night tint follows the digits
 end
-function M.dayNight(isDay)
-  if isDay == nil or secret(isDay) then M.night = M.isNight() else M.night = not isDay end
-  M.clock(true)
-end
+function M.dayNight() M.night = M.isNight(); M.clock(true) end
 
 -- ---- the name: the subzone, else the zone. instant at login; on a zone change the motion above
 function M.zoneText(instant)
@@ -720,6 +751,16 @@ SlashCmdList.OMAMAP = function(msg)
   msg = (msg or ''):lower()
   if msg == 'sweep' then M.sweep(); return end
   if msg == 'debuffs' then M.debuffsBelowBuffs(); return end
+  local la, lo = msg:match('^sun%s+(%-?[%d%.]+)%s+(%-?[%d%.]+)$')
+  if la then
+    la, lo = tonumber(la), tonumber(lo)
+    if la and lo and la >= -66 and la <= 66 and lo >= -180 and lo <= 180 then
+      OmaMapDB = OmaMapDB or {}; OmaMapDB.sun = { lat = la, lon = lo }; M.dayNight()
+      local r, st = M.sunTimes(date('*t'), la, lo, M.utcOffset())
+      print(('|cffc8c6b0OmaMap:|r the clock follows your sky: sunrise %d:%02d, sunset %d:%02d today.'):format(math.floor(r / 60), math.floor(r % 60), math.floor(st / 60), math.floor(st % 60)))
+    end
+    return
+  end
   local n = 0; for _ in pairs(M.fades) do n = n + 1 end
   local hid = {}; for k in pairs(M.hidden) do hid[#hid + 1] = k end
   print(('|cffc8c6b0OmaMap %s:|r %s, %s, %d pieces faded, %s, apron ends %s from the top. Hidden buttons: %s'):format(

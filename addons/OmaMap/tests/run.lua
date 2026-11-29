@@ -54,7 +54,7 @@ local function world(opts)
   W = { zone = 'Ruins of Lordaeron', day = true, now = { hour = 14, min = 7 } }
   _G.GetMinimapZoneText = function() return W.zone end
   _G.C_DateAndTime = { IsDayTime = function() return W.day end }
-  _G.date = function(f) if f == '*t' then return W.now end; if f == '%H' then return tostring(W.now.hour) end; return '2026-11-28 12:00' end
+  _G.date = function(f) if f == '*t' then return W.now end; if f == '!*t' then return W.utc or W.now end; if f == '%H' then return tostring(W.now.hour) end; return '2026-11-28 12:00' end
   _G.print = function(s) W.printed = (W.printed or '') .. s .. '\n' end
   _G.SlashCmdList = {}
   _G.CreateFrame = function() local f = own(); f.ev = {}; f.RegisterEvent = function(s, e) s.ev[e] = true end
@@ -125,9 +125,23 @@ tests['clock: changes on the minute only, day row by day and night row at night'
   near(c[1], 2 * 56 / 1024, 'the 2 of 2:07'); eq(c[3], 0, 'day row')
   OmaMap.cards[2].coords = nil; W.tick(); eq(rawget(OmaMap.cards[2], 'coords'), nil, 'same minute: nothing redrawn')
   W.now = { hour = 14, min = 8 }; W.tick(); near(OmaMap.cards[4].coords[1], 8 * 56 / 1024, 'next minute')
-  fire('DIEL_CYCLE_CHANGED', false); near(OmaMap.cards[4].coords[3], 82 / 256, 'night row'); eq(OmaMap.night, true)
-  near(OmaMap.front[1].coords[3], 256 / 512, 'night glass')
-  fire('DIEL_CYCLE_CHANGED', true); eq(OmaMap.cards[4].coords[3], 0, 'day again')
+  fire('DIEL_CYCLE_CHANGED', false); eq(OmaMap.night, false, "the game's night doesn't decide: the sky does")
+  W.now = { hour = 22, min = 30 }; W.tick(); near(OmaMap.cards[4].coords[3], 82 / 256, 'night row'); eq(OmaMap.night, true)
+  near(OmaMap.front[1].coords[3], 256 / 512, 'night glass turns with the digits')
+  W.now = { hour = 9, min = 0 }; W.tick(); eq(OmaMap.cards[4].coords[3], 0, 'day again'); near(OmaMap.front[1].coords[3], 128 / 512, 'day glass')
+end
+tests['0.9.1 sky: night starts at the real sunset where Joshua is, not when the game says'] = function()
+  world(); fire('PLAYER_LOGIN')
+  -- late November, Eastern time (UTC-5), a sample spot at 40.7 / -74.0: sunset about 16:29, sunrise about 7:01
+  W.now = { year = 2026, month = 11, day = 28, hour = 16, min = 30 }; W.utc = { year = 2026, month = 11, day = 28, hour = 21, min = 30 }
+  near(OmaMap.utcOffset(), -300, 'Eastern time')
+  local r, s = OmaMap.sunTimes(W.now, 40.7, -74.0, -300)
+  ok(s > 16 * 60 + 22 and s < 16 * 60 + 36, 'sunset ' .. s); ok(r > 6 * 60 + 52 and r < 7 * 60 + 10, 'sunrise ' .. r)
+  W.now.min = 20; W.utc.min = 20; SlashCmdList.OMAMAP('sun 40.7 -74.0'); eq(OmaMapDB.sun.lat, 40.7); eq(OmaMap.night, false, '4:20 pm: still day')
+  ok(W.printed:find('sunset 16:', 1, true), 'says when: ' .. tostring(W.printed))
+  W.now.hour, W.now.min = 16, 40; W.utc.hour, W.utc.min = 21, 40; W.tick(); eq(OmaMap.night, true, '4:40 pm: night')
+  W.now.hour = 22; W.utc = { year = 2026, month = 11, day = 29, hour = 3, min = 50 }; near(OmaMap.utcOffset(), -300, 'across midnight UTC')
+  SlashCmdList.OMAMAP('sun 999 5'); eq(OmaMapDB.sun.lat, 40.7, 'nonsense ignored')
 end
 local function run(f, sec) local t = 0; while t < sec do f.OnUpdate(f, 1 / 30); t = t + 1 / 30; if not rawget(f, 'OnUpdate') then break end end; return t end
 local function shown(kind)        -- the apron's pieces on screen right now, by atlas name
