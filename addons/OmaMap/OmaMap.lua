@@ -60,7 +60,6 @@ M.base = base
 local woodT, edgeT = {}, {}
 for i = 1, 7 do
   local t = wood:CreateTexture(nil, 'BORDER', nil, 0); t:SetTexture(ART .. 'boards', 'REPEAT', 'REPEAT')
-  if t.SetHorizTile then t:SetHorizTile(true); t:SetVertTile(true) end
   if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false); t:SetTexelSnappingBias(0) end
   woodT[i] = t
 end
