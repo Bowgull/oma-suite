@@ -140,7 +140,7 @@ tests['0.9.1 sky: night starts at the real sunset where Joshua is, not when the 
   W.now.min = 20; W.utc.min = 20; SlashCmdList.OMAMAP('sun 40.7 -74.0'); eq(OmaMapDB.sun.lat, 40.7); eq(OmaMap.night, false, '4:20 pm: still day')
   ok(W.printed:find('sunset 16:', 1, true), 'says when: ' .. tostring(W.printed))
   W.now.hour, W.now.min = 16, 40; W.utc.hour, W.utc.min = 21, 40; W.tick(); eq(OmaMap.night, true, '4:40 pm: night')
-  W.now.hour = 22; W.utc = { year = 2026, month = 11, day = 29, hour = 3, min = 50 }; near(OmaMap.utcOffset(), -300, 'across midnight UTC')
+  W.now.hour = 22; W.utc = { year = 2026, month = 11, day = 29, hour = 3, min = 40 }; near(OmaMap.utcOffset(), -300, 'across midnight UTC')
   SlashCmdList.OMAMAP('sun 999 5'); eq(OmaMapDB.sun.lat, 40.7, 'nonsense ignored')
 end
 local function run(f, sec) local t = 0; while t < sec do f.OnUpdate(f, 1 / 30); t = t + 1 / 30; if not rawget(f, 'OnUpdate') then break end end; return t end
