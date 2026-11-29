@@ -218,6 +218,23 @@ tests['/omq asks Polestar for a quest guide and says what happened'] = function(
   asked = nil; _G.SlashCmdList.OMQ('abc'); eq(asked, nil, 'no number, nothing asked'); ok(saidHas('needs a quest number'))
   _G.InCombatLockdown = function() return true end; _G.SlashCmdList.OMQ('99156'); ok(saidHas('in a fight'))
 end
+tests['/omq drop abandons a quest in the log, closes its Polestar tab, refuses in a fight'] = function()
+  world(10)
+  local log, closed, steps = { [99] = 4 }, {}, {}
+  _G.C_QuestLog = { GetTitleForQuestID = function(id) return id == 99 and "Arugal's Folly" or nil end,
+    GetLogIndexForQuestID = function(id) return log[id] end,
+    SetSelectedQuest = function(id) steps[#steps + 1] = 'select ' .. id end,
+    SetAbandonQuest = function() steps[#steps + 1] = 'set' end,
+    AbandonQuest = function() steps[#steps + 1] = 'abandon' end }
+  _G.Polestar.Engine = _G.Polestar.Engine or {}
+  _G.Polestar.Engine.GetTabs = function() return { { guideId = 'route' }, { guideId = 'lookup/quest/99' } } end
+  _G.Polestar.Engine.CloseTab = function(i) closed[#closed + 1] = i end
+  _G.SlashCmdList.OMQ('drop 99')
+  eq(table.concat(steps, ','), 'select 99,set,abandon'); eq(closed[1], 2, 'its Polestar tab closed, the route kept')
+  ok(saidHas("dropped Arugal's Folly."), 'says so')
+  _G.SlashCmdList.OMQ('drop 5'); ok(saidHas('is not in your quest log'), 'not in the log: nothing abandoned'); eq(#steps, 3)
+  _G.InCombatLockdown = function() return true end; _G.SlashCmdList.OMQ('drop 99'); ok(saidHas('in a fight')); eq(#steps, 3)
+end
 tests['keep hearth: no error without Polestar, or with an old Polestar lacking the calls'] = function()
   world(30); hills()
   _G.Polestar = nil

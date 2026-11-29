@@ -288,7 +288,30 @@ end)
 local OMQ_WHY = { tabs = 'Polestar has too many tabs open: close one and tap again.', disabled = 'Polestar\'s Lookup is off.',
   missing = 'Polestar\'s quest data isn\'t loaded.', combat = 'in a fight: tap again after it.', noguide = 'Polestar has no route to that quest.' }
 SLASH_OMQ1 = '/omq'
+-- /omq drop <questId> (the phone's Drop card, Joshua 2026-11-28: "be prompted to be able to drop that quest"):
+-- abandons a quest he took for a weapon he has since outgrown, and closes Polestar's tabs for it. Add-on code, never /run.
+local function dropQuest(id)
+  if InCombatLockdown() then say(OMQ_WHY.combat); return end
+  local Q = C_QuestLog
+  local name = Q and Q.GetTitleForQuestID and Q.GetTitleForQuestID(id) or ('quest ' .. id)
+  local idx = Q and Q.GetLogIndexForQuestID and Q.GetLogIndexForQuestID(id)
+  if not idx or idx == 0 then say(('%s is not in your quest log.'):format(name)); return end
+  local ok = pcall(function()
+    if Q.SetSelectedQuest then Q.SetSelectedQuest(id) elseif SelectQuestLogEntry then SelectQuestLogEntry(idx) end
+    if Q.SetAbandonQuest then Q.SetAbandonQuest() else SetAbandonQuest() end
+    if Q.AbandonQuest then Q.AbandonQuest() else AbandonQuest() end
+  end)
+  if not ok then say(('couldn\'t drop %s.'):format(name)); return end
+  local e = E(); local tabs = e and e.GetTabs and e.GetTabs() or {}
+  for i = #tabs, 1, -1 do
+    local g = tostring(tabs[i] and tabs[i].guideId or '')
+    if g:match('/' .. id .. '$') and e.CloseTab then pcall(e.CloseTab, i, true) end
+  end
+  say(('dropped %s.'):format(name))
+end
 SlashCmdList.OMQ = function(msg)
+  local drop = tonumber((msg or ''):match('^%s*drop%s+(%d+)%s*$'))
+  if drop then dropQuest(drop); return end
   local id = tonumber((msg or ''):match('^%s*(%d+)%s*$'))
   local P = PS(); local L = P and P.Lookup
   if not id then say('/omq needs a quest number.'); return end
