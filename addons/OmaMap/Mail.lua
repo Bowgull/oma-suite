@@ -1,4 +1,5 @@
--- OmaMap mail bat (0.8.0 test, Joshua 2026-11-28: "Yeah, looks good", mockups 54-omamap-mail/round2).
+-- OmaMap mail sign (0.8.1). Default: the game's envelope, lifted 3 px off the frame (see 'which mail sign' below).
+-- Parked option, the mail bat (0.8.0 test, Joshua 2026-11-28: "Yeah, looks good", mockups 54-omamap-mail/round2).
 -- When mail arrives, a Forsaken messenger bat climbs up from behind the frame's top rail, lands with its wings open,
 -- folds them, hooks its claws over the edge and holds a sealed letter in its fangs. Its eyes and the amber seal light
 -- up and breathe twice, then everything holds still. Rarely: a blink, a jostle of the letter, a head tilt, an ear
@@ -9,8 +10,8 @@
 -- All motion is AnimationGroups on our own textures, plus a few C_Timer swaps of our own texture coords. Nothing runs
 -- while it waits. Art: art/mailbat.tga (Gemini, cut in mockups/.../round2/export_game.py; a new file needs a full
 -- game restart, not just /reload).
---   /omamap bat        status          /omamap bat test   play the arrival now (leaves after 15 s if no mail)
---   /omamap bat off    the game's envelope back        /omamap bat on
+--   /omamap mail       status          /omamap mail envelope | game
+--   /omamap bat on | off | test       (test plays the bat's arrival now; leaves after 15 s if no mail)
 local M = OmaMap
 if not M then return end
 local B = { shown = false, known = false, gen = 0 }
@@ -221,16 +222,47 @@ function B.fadeEnvelope(on)
   end
 end
 
-local function enabled() return not (OmaMapDB and OmaMapDB.mailBat == false) end
+-- ---- which mail sign (Joshua 2026-11-28, after seeing the bat in game: "it's too busy ... go back to the old way
+-- with just what we had before and just give it a little bit more separation from the frame", then option "a"):
+--   'envelope' (default): the game's own envelope picture, drawn by OmaMap 3 px higher than the game puts it, so it
+--                         sits clear of the frame's silver edge. No motion: it appears with mail and goes when read.
+--   'bat'               : the parked mail bat (/omamap bat on).
+--   'game'              : the game's envelope itself, nothing of ours (/omamap mail game).
+local ENV = { atlas = 'ui-hud-minimap-mail-icon', x = 72.7, y = -88.3 - 6.0, w = 74.5, h = 44.3 }   -- art units; 6 u = 3 px
+local envF = bare('Frame', Minimap); envF:EnableMouse(false)
+local env = envF:CreateTexture(nil, 'ARTWORK')
+-- the atlas must exist (several retail atlases do not draw on Forever); without it we fall back to the game's envelope
+local ok, info = pcall(function() return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ENV.atlas) end)
+B.envAtlas = ok and info and true or false
+if B.envAtlas then env:SetAtlas(ENV.atlas, false) end
+env:Hide()
+B.env = env
+local function style()
+  local s = OmaMapDB and OmaMapDB.mailStyle
+  if s == 'bat' or s == 'game' then return s end
+  return B.envAtlas and 'envelope' or 'game'
+end
+B.style = style
 local function hasMail()
   local ok, v = pcall(HasNewMail)
   if not ok or secret(v) then return nil end
   return v and true or false
 end
+local function placeEnvelope()
+  if scale == 0 then return end
+  envF:ClearAllPoints(); envF:SetAllPoints(Minimap); envF:SetFrameLevel((Minimap:GetFrameLevel() or 3) + 3)
+  at(env, ENV.x, ENV.y, ENV.w, ENV.h)
+end
 function B.check()
-  if M.down or not enabled() then return end
+  if M.down then return end
+  local st = style()
   local has = hasMail()
   if has == nil then return end
+  if st == 'envelope' then
+    env:SetShown(has); B.known = true; return
+  end
+  env:Hide()
+  if st ~= 'bat' then return end
   -- mail the server reports in the first seconds after login was already waiting: show it resting, no climb
   local early = B.loginAt and GetTime() - B.loginAt < 10
   if not B.known or (early and has and not B.shown) then
@@ -239,6 +271,12 @@ function B.check()
     return
   end
   if has and not B.shown then B.arrive() elseif not has and B.shown then B.leave() end
+end
+local function apply()                                -- switch styles cleanly
+  local st = style()
+  if st ~= 'bat' and B.shown then B.leave() end
+  B.fadeEnvelope(st ~= 'game')
+  B.known = false; B.check()
 end
 
 -- ---- events: our own frame
@@ -249,36 +287,36 @@ ev:SetScript('OnEvent', function(_, e)
   if e == 'PLAYER_ENTERING_WORLD' and not B.loginAt then B.loginAt = GetTime() end
   if e == 'PLAYER_LOGIN' then
     OmaMapDB = OmaMapDB or {}
-    B.place(); if enabled() then B.fadeEnvelope(true) end
+    B.place(); B.fadeEnvelope(style() ~= 'game')
     return
   end
   B.check()
 end)
 -- follow OmaMap when it places its frame (size or scale changes)
 local place = M.place
-function M.place() place(); if not M.down then B.place() end end
+function M.place() place(); if not M.down then B.place(); placeEnvelope() end end
 
-function B.slash(arg)
+local function say(s) print('|cffc8c6b0OmaMap:|r ' .. s) end
+function B.slash(cmd, arg)
   OmaMapDB = OmaMapDB or {}
-  if arg == 'off' then
-    OmaMapDB.mailBat = false; B.leave(); B.fadeEnvelope(false); print('|cffc8c6b0OmaMap:|r mail bat off, the game\'s envelope is back.')
-  elseif arg == 'on' then
-    OmaMapDB.mailBat = true; B.fadeEnvelope(true); B.known = false; B.check(); print('|cffc8c6b0OmaMap:|r mail bat on.')
-  elseif arg == 'test' then
-    if not enabled() then print('|cffc8c6b0OmaMap:|r the mail bat is off (/omamap bat on).'); return end
+  if cmd == 'bat' and arg == 'on' then OmaMapDB.mailStyle = 'bat'; apply(); say('mail bat on.')
+  elseif cmd == 'bat' and arg == 'off' then OmaMapDB.mailStyle = 'envelope'; apply(); say('mail bat off, the envelope is back (lifted off the frame).')
+  elseif cmd == 'mail' and arg == 'game' then OmaMapDB.mailStyle = 'game'; apply(); say('the game\'s own envelope, untouched.')
+  elseif cmd == 'mail' and arg == 'envelope' then OmaMapDB.mailStyle = 'envelope'; apply(); say('the envelope, lifted off the frame.')
+  elseif cmd == 'bat' and arg == 'test' then
+    if style() ~= 'bat' then say('the mail bat is parked (/omamap bat on).'); return end
     B.leave(); C_Timer.After(0.3, function()
       B.arrive()
       local gen = B.gen
       C_Timer.After(15, function() if B.gen ~= gen then return end; if not hasMail() then B.leave() end end)
     end)
   else
-    print(('|cffc8c6b0OmaMap mail bat:|r %s, %s, new mail: %s'):format(enabled() and 'on' or 'off',
-      B.shown and 'showing' or 'hidden', tostring(hasMail())))
+    say(('mail sign: %s, new mail: %s. /omamap mail envelope | game, /omamap bat on | off | test'):format(style(), tostring(hasMail())))
   end
 end
 local slash = SlashCmdList.OMAMAP
 SlashCmdList.OMAMAP = function(msg)
-  local arg = (msg or ''):lower():match('^bat%s*(%S*)')
-  if arg then B.slash(arg); return end
+  local cmd, arg = (msg or ''):lower():match('^(%a+)%s*(%S*)')
+  if cmd == 'bat' or cmd == 'mail' then B.slash(cmd, arg); return end
   slash(msg)
 end

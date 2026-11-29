@@ -22,6 +22,7 @@ local function own(extra)                              -- our own widgets (and o
     if k == 'Show' then return function() t.shown = true end end
     if k == 'Hide' then return function() t.shown = false end end
     if k == 'IsShown' then return function() return t.shown == true end end
+    if k == 'SetShown' then return function(_, v) t.shown = v and true or false end end
     if k == 'SetTexCoord' then return function(_, ...) t.coords = { ... } end end
     if k == 'SetSize' then return function(_, w, h) t.w, t.h = w, h end end
     if k == 'SetAlpha' then return function(_, a) t.alpha = a end end
@@ -65,6 +66,7 @@ local function world(opts)
   _G.LeaPlusDB = opts.lea; _G.BetterBlizzFramesDB = opts.bbf
   W.mail, W.t, W.clock = false, 100, 0
   _G.HasNewMail = function() return W.mail end
+  _G.C_Texture = { GetAtlasInfo = function(n) if n == 'ui-hud-minimap-mail-icon' and not opts.noAtlas then return { width = 32 } end end }
   _G.GetTime = function() return W.t end
   _G.SlashCmdList = SlashCmdList
   dofile('OmaMap.lua'); dofile('Mail.lua')
@@ -86,7 +88,7 @@ tests['login: art placed to the mockup, square mask, game pieces faded by our an
   near(OmaMap.base.w, 708 * S, 'width'); near(OmaMap.base.h, 708 * S, 'height')
   eq(OmaMap.masked, true, 'mask set')
   local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
-  eq(n, 9, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock, the 7 menu, and the envelope (the bat replaces it)')
+  eq(n, 9, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock, the 7 menu, and the game envelope (ours is drawn clear of the frame)')
   ok(faded(TimeManagerClockButton), 'game clock faded'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded by our animation')
   only({ ['Minimap:SetMaskTexture'] = true })
   eq(GetMinimapShape(), 'SQUARE', 'pins and buttons told the shape')
@@ -296,12 +298,13 @@ local function advance(sec)                         -- move the clock on, runnin
   W.clock = stop
 end
 local B
-local function login(mail)
-  world(); W.mail = mail; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); B = OmaMap.bat
+local function login(mail, style, opts)
+  world(opts); W.mail = mail; _G.OmaMapDB = { mailStyle = style or 'bat' }
+  fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); B = OmaMap.bat
 end
 local function played(g) return g and g.playing == true end
 tests['mail bat: no mail at login, nothing shows; the envelope stays faded'] = function()
-  login(false)
+  login(false, 'bat')
   eq(B.shown, false); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
@@ -335,14 +338,29 @@ tests['mail bat: idle moves are rare and stop when it leaves'] = function()
   W.mail = false; fire('UPDATE_PENDING_MAIL'); B.anims.drop.OnFinished(); B.anims.shake.playing = false
   advance(600); ok(not played(B.anims.shake), 'no idle moves once gone')
 end
-tests['mail bat: off gives the envelope back; on brings the bat; test plays the climb'] = function()
+tests['mail sign: bat off brings the lifted envelope; mail game gives the game its own back; bat test climbs'] = function()
   login(true)
-  SlashCmdList.OMAMAP('bat off'); eq(OmaMapDB.mailBat, false); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope back')
-  ok(played(B.anims.drop), 'bat drops away')
-  SlashCmdList.OMAMAP('bat on'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded again')
-  B.anims.rise.playing = false; SlashCmdList.OMAMAP('bat test'); advance(0.4); ok(played(B.anims.rise), 'test climbs')
+  SlashCmdList.OMAMAP('bat off'); eq(OmaMapDB.mailStyle, 'envelope'); ok(played(B.anims.drop), 'bat drops away')
+  eq(B.env.shown, true, 'our envelope shows'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'game envelope still faded')
+  SlashCmdList.OMAMAP('mail game'); eq(B.env.shown, false, 'ours gone'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'game envelope back')
+  B.anims.rise.playing = false; SlashCmdList.OMAMAP('bat test'); advance(0.4); ok(not played(B.anims.rise), 'test refuses while the bat is parked')
+  SlashCmdList.OMAMAP('bat on'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'faded again'); B.anims.rise.playing = false
+  SlashCmdList.OMAMAP('bat test'); advance(0.4); ok(played(B.anims.rise), 'test climbs')
   SlashCmdList.OMAMAP('sweep')                       -- the other commands still work
   only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail sign default: the game envelope, 3 px clear of the frame, appears with mail and goes when read'] = function()
+  world(); W.mail = false; _G.OmaMapDB = nil; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); B = OmaMap.bat
+  eq(B.style(), 'envelope', 'default'); eq(B.env.shown, false, 'no mail, nothing')
+  W.mail = true; fire('UPDATE_PENDING_MAIL'); eq(B.env.shown, true, 'mail: the envelope'); eq(B.shown, false, 'no bat')
+  ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'the game one faded by our animation')
+  local p = B.env.pts[1]; near(p[5], (88.3 + 6.0) * S, 'lifted 6 art units (3 px) above where the game puts it')
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); eq(B.env.shown, false, 'read: gone')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail sign: if the atlas is missing on this client, the game keeps its own envelope'] = function()
+  world({ noAtlas = true }); W.mail = true; _G.OmaMapDB = nil; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD')
+  eq(OmaMap.bat.style(), 'game'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'game envelope untouched')
 end
 tests['mail bat: stands down with OmaMap'] = function()
   world({ lea = { MinimapModder = 'On' } }); W.mail = true; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD')
