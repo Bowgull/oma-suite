@@ -1744,6 +1744,7 @@ local function scenicApply(a)
   local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
   if ui and ui.SetAlpha then ui:SetAlpha(a) end
   leftovers(a)
+  if Scenic.models then Scenic.models(a) end
   if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
   -- OmaChat's strip (a few dark pixels in the corner) is how the phone reads chat: it must not fade with the rest
   -- (Joshua 2026-11-28: "I can't find what people are saying"; the strip went dark every time scenic was on)
@@ -1792,6 +1793,38 @@ function leftovers(a)
     end
   end
 end
+-- Polestar's target list (PolestarTargetRowN, on UIParent) draws each NPC as a 3D PlayerModel, and a model only
+-- follows its own alpha, not UIParent's: the faces stayed in scenic (Joshua 2026-11-28: "the pictures of the actual
+-- NPCs are still showing through"). While scenic is on each model gets its own alpha times the fade; Polestar's own
+-- SetAlpha (0.45 for a greyed row) is remembered and put back when scenic ends.
+local own = {}
+local function models(a)
+  for i = 1, 60 do
+    local r = rawget(_G, 'PolestarTargetRow' .. i)
+    if not r then break end
+    local m = type(r.Model) == 'table' and r.Model
+    if m and m.SetAlpha then
+      pcall(function()
+        if a < 1 and own[m] == nil then
+          own[m] = m.GetAlpha and m:GetAlpha() or 1
+          if not Scenic.mhook then Scenic.mhook = {} end
+          if not Scenic.mhook[m] and hooksecurefunc then
+            Scenic.mhook[m] = true
+            hooksecurefunc(m, 'SetAlpha', function(self, v)
+              if Scenic.setting or own[self] == nil then return end
+              own[self] = v; Scenic.setting = true; self:SetAlpha(v * Scenic.a); Scenic.setting = false
+            end)
+          end
+        end
+        if own[m] ~= nil then
+          Scenic.setting = true; m:SetAlpha(own[m] * a); Scenic.setting = false
+          if a >= 1 then own[m] = nil end
+        end
+      end)
+    end
+  end
+end
+Scenic.models = models
 function Scenic.set(on)
   if on == Scenic.on then return end
   Scenic.on = on
