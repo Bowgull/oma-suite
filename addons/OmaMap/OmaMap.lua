@@ -2,7 +2,7 @@
 -- new-buff tooltip spot; 0.6: clock housing + name plaque sized to the name, with motion; all approved 2026-11-28).
 -- Blizzard's achievement wood with silver edging (upscaled 4x, the grain put back), silver filigree on all four corners,
 -- a silver diamond N inlaid in the top rail, and the bottom rail's centre dropping into an apron that holds a flip clock
--- behind glass (12-hour, no AM/PM, verdigris by day, glowing indigo by night (0.9.2, sheet 59 v4 B)) and the subzone inlaid in silver under it.
+-- behind glass (12-hour, no AM/PM, verdigris by day, sharp indigo by night (0.9.3, sheet 59 v6, lit from above)) and the subzone inlaid in silver under it.
 -- Square map. The game's mail icon stays. Coordinates, day/night sun, the top zone bar, tracking, calendar, the game
 -- clock and the "7" menu are faded.
 --
@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.9.2' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.9.3' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
