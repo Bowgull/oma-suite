@@ -60,10 +60,14 @@ local function world(opts)
     f.SetScript = function(s, k, fn) s[k] = fn end; frames[#frames + 1] = f; return f end
   _G.InCombatLockdown = function() return combat end
   _G.hooksecurefunc = function(t, name, fn) hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end
-  _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function(_, fn) W.tick = fn; return {} end }
+  _G.C_Timer = { After = function(d, fn) timers[#timers + 1] = { at = (W and W.clock or 0) + (d or 0), fn = fn } end, NewTicker = function(_, fn) W.tick = fn; return {} end }
   _G.GetMinimapShape = nil; _G.issecretvalue = nil; _G.OmaMap = nil; _G.OmaMapDB = nil
   _G.LeaPlusDB = opts.lea; _G.BetterBlizzFramesDB = opts.bbf
-  dofile('OmaMap.lua')
+  W.mail, W.t, W.clock = false, 100, 0
+  _G.HasNewMail = function() return W.mail end
+  _G.GetTime = function() return W.t end
+  _G.SlashCmdList = SlashCmdList
+  dofile('OmaMap.lua'); dofile('Mail.lua')
 end
 local function fire(e, arg) for _, f in ipairs(frames) do if f.ev[e] and f.OnEvent then f:OnEvent(e, arg) end end end
 local function ok(v, m) if not v then error(m or 'expected true', 2) end end
@@ -75,15 +79,15 @@ end
 local function faded(region) return OmaMap.fades[region] ~= nil end
 local S = 198 / 556
 
-tests['login: art placed to the mockup, square mask, game pieces faded by our animations only, mail icon kept'] = function()
+tests['login: art placed to the mockup, square mask, game pieces faded by our animations only'] = function()
   world(); fire('PLAYER_LOGIN')
   local p = OmaMap.base.pts[1]
   eq(p[1], 'TOPLEFT'); near(p[4], -70 * S, 'frame starts 70 art px left of the map'); near(p[5], 66 * S, 'and 66 above')
   near(OmaMap.base.w, 708 * S, 'width'); near(OmaMap.base.h, 708 * S, 'height')
   eq(OmaMap.masked, true, 'mask set')
   local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
-  eq(n, 8, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock and the 7 menu')
-  ok(faded(TimeManagerClockButton), 'game clock faded'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'mail icon kept')
+  eq(n, 9, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock, the 7 menu, and the envelope (the bat replaces it)')
+  ok(faded(TimeManagerClockButton), 'game clock faded'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded by our animation')
   only({ ['Minimap:SetMaskTexture'] = true })
   eq(GetMinimapShape(), 'SQUARE', 'pins and buttons told the shape')
 end
@@ -99,7 +103,7 @@ tests['combat: the mask waits until the fight is over'] = function()
 end
 tests['the game resets its minimap: shape and fades come back, nothing else touched'] = function()
   world(); fire('PLAYER_LOGIN'); calls = {}; OmaMap.masked = false
-  hooks['Cluster.UpdateMinimapConfig'](); for _, t in ipairs(timers) do t() end
+  hooks['Cluster.UpdateMinimapConfig'](); for _, t in ipairs(timers) do t.fn() end
   eq(OmaMap.masked, true, 'mask again'); only({ ['Minimap:SetMaskTexture'] = true })
   hooks['Minimap.OnSizeChanged'](); hooks['Minimap.OnShow'](); only({ ['Minimap:SetMaskTexture'] = true })
 end
@@ -278,6 +282,78 @@ tests['/omamap debuffs: the debuff column starts under the buffs in the active l
   eq(buf.anchorInfo.offsetY, -10, 'buffs keep their height'); eq(buf.anchorInfo.offsetX, -312, 'buffs 34 px left for the debuff timers'); eq(other.systems[1].anchorInfo.offsetY, -10, 'other layouts untouched'); ok(saved == L, 'saved')
   _G.InCombatLockdown = function() return true end; saved = nil; SlashCmdList.OMAMAP('debuffs'); eq(saved, nil, 'never in a fight')
   _G.InCombatLockdown = function() return false end
+end
+
+-- ---- the mail bat
+local function advance(sec)                         -- move the clock on, running C_Timer.After callbacks in time order
+  local stop = (W.clock or 0) + sec
+  while true do
+    table.sort(timers, function(a, b) return a.at < b.at end)
+    local t = timers[1]
+    if not t or t.at > stop then break end
+    table.remove(timers, 1); W.clock = t.at; t.fn()
+  end
+  W.clock = stop
+end
+local B
+local function login(mail)
+  world(); W.mail = mail; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); B = OmaMap.bat
+end
+local function played(g) return g and g.playing == true end
+tests['mail bat: no mail at login, nothing shows; the envelope stays faded'] = function()
+  login(false)
+  eq(B.shown, false); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail bat: mail already waiting at login rests there, no climb'] = function()
+  login(true)
+  eq(B.shown, true, 'showing'); ok(not played(B.anims.rise), 'no climb at login'); eq(B.lights[2].alpha, 0.8, 'seal lit, still')
+  W.t = 103; fire('UPDATE_PENDING_MAIL'); ok(not played(B.anims.rise), 'a late report at login still no climb')
+end
+tests['mail bat: new mail mid-session climbs once, lands, then the letter swings and the light comes on'] = function()
+  login(false); W.t = 200; W.mail = true; fire('UPDATE_PENDING_MAIL')
+  eq(B.shown, true); ok(played(B.anims.rise), 'climbs'); eq(B.front.shown, false, 'claws and letter wait for the landing')
+  advance(0.3); eq(B.pose, 'land', 'wings open as it lands')
+  advance(0.3); eq(B.pose, 'rest', 'wings fold'); eq(B.front.shown, true, 'claws and letter in front'); ok(played(B.anims.swing), 'letter swings'); ok(played(B.anims.glint), 'one glint')
+  B.anims.rise.playing = false
+  fire('UPDATE_PENDING_MAIL'); fire('PLAYER_ENTERING_WORLD'); fire('UPDATE_PENDING_MAIL')
+  ok(not played(B.anims.rise), 'never replays at loading screens while mail waits')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail bat: reading the mail drops it away; new mail later climbs again'] = function()
+  login(false); W.t = 200; W.mail = true; fire('UPDATE_PENDING_MAIL'); advance(2)
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); ok(played(B.anims.drop), 'drops'); eq(B.lights[1].alpha, 0, 'light off')
+  B.anims.drop.OnFinished(); eq(B.shown, false); eq(B.clip.shown, false)
+  B.anims.rise.playing = false; W.mail = true; fire('UPDATE_PENDING_MAIL'); ok(played(B.anims.rise), 'climbs again')
+end
+tests['mail bat: idle moves are rare and stop when it leaves'] = function()
+  login(false); W.t = 200; W.mail = true; fire('UPDATE_PENDING_MAIL'); advance(2)
+  B.anims.shake.playing = false; advance(50); ok(not played(B.anims.shake), 'no jostle in the first minute')
+  advance(80); ok(played(B.anims.shake), 'a jostle within two minutes')
+  local idle = OmaMap.bat.IDLE
+  ok(idle.blink[1] >= 45 and idle.jostle[1] >= 60 and idle.tilt[1] >= 180 and idle.ear[1] >= 180, 'blink 45 s+, jostle 1 min+, tilt and ear minutes apart')
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); B.anims.drop.OnFinished(); B.anims.shake.playing = false
+  advance(600); ok(not played(B.anims.shake), 'no idle moves once gone')
+end
+tests['mail bat: off gives the envelope back; on brings the bat; test plays the climb'] = function()
+  login(true)
+  SlashCmdList.OMAMAP('bat off'); eq(OmaMapDB.mailBat, false); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope back')
+  ok(played(B.anims.drop), 'bat drops away')
+  SlashCmdList.OMAMAP('bat on'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded again')
+  B.anims.rise.playing = false; SlashCmdList.OMAMAP('bat test'); advance(0.4); ok(played(B.anims.rise), 'test climbs')
+  SlashCmdList.OMAMAP('sweep')                       -- the other commands still work
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail bat: stands down with OmaMap'] = function()
+  world({ lea = { MinimapModder = 'On' } }); W.mail = true; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD')
+  eq(OmaMap.bat.shown, false, 'nothing shown'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope left alone')
+end
+tests['mail bat: sits between the corner and the N, its ledge on the rail, never over the map'] = function()
+  login(true)
+  local L = OmaMap.bat.layout
+  ok(L.x0 > 30 and L.x0 + L.cw < 300, 'inside the top rail, clear of the corners: ' .. L.x0)
+  local clipPts = OmaMap.bat.clip.pts
+  near(clipPts[2][5], 40 * S, 'the body is clipped at the ledge, above the map (art y -40)')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
