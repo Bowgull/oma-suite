@@ -680,6 +680,20 @@ tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) f
   pad('scenic'); w.tick(1); eq(bg.a, 1, 'back'); bg:SetAlpha(1); eq(bg.a, 1, 'its own setting works again')
   _G.CompactPartyFrameMember1 = nil
 end
+tests['scenic: Polestar\'s NPC faces (3D models, own alpha) fade too and come back as Polestar set them'] = function()
+  local w = scenicWorld()
+  local hooks = {}; _G.hooksecurefunc = function(t, name, fn) if name == 'SetAlpha' then hooks[t] = fn end end
+  local function model(a) local m = { a = a }; function m:GetAlpha() return self.a end
+    function m:SetAlpha(v) self.a = v; if hooks[self] then hooks[self](self, v) end end; return m end
+  local m1, m2 = model(1), model(0.45)
+  _G.PolestarTargetRow1, _G.PolestarTargetRow2 = { Model = m1 }, { Model = m2 }
+  pad('scenic'); w.tick(0.3); ok(m1.a > 0 and m1.a < 1, 'fading with the screen: ' .. m1.a)
+  w.tick(0.4); eq(m1.a, 0, 'face gone'); eq(m2.a, 0, 'greyed face gone')
+  m1:SetAlpha(0.45); eq(m1.a, 0, 'Polestar greying a row in scenic stays hidden')
+  pad('scenic'); w.tick(0.25); eq(m1.a, 0.45, 'back at what Polestar last set'); eq(m2.a, 0.45, 'greyed row back greyed')
+  m1:SetAlpha(1); eq(m1.a, 1, 'Polestar in charge again')
+  _G.PolestarTargetRow1, _G.PolestarTargetRow2 = nil, nil
+end
 tests['scenic: danger brings it back; clearing a target does not'] = function()
   local w = scenicWorld()
   pad('scenic'); w.tick(1)
