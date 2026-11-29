@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 6 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 7 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -179,11 +179,12 @@ LAYOUTS.PALADIN = {
   { 1, 'none', D, 'item', BOMBS },                                         -- best throwable in the bags
   -- LT + RT: out of the fight
   { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone
-  { 1, 'LTRT', D, 'macro', 'Polestar' },                                   -- guide on/off (v6: down)
+  -- v7 (Joshua 2026-11-28: "I'm really using the toggles a lot... The food and the water can switch over to the D-pad")
+  { 1, 'LTRT', X, 'macro', 'Polestar' },                                   -- guide on/off (v7: X, was D-pad down)
   { 1, 'LTRT', L, 'macro', 'Mastercraft' },                                -- professions window
-  { 1, 'LTRT', R, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33 (v6, Joshua 2026-11-28: "scenic view is on the D-pad right and the Polestar hide is on the D-pad down")
-  { 1, 'LTRT', X, 'food', FOODS },                                         -- +5% kill XP (Well Fed)
-  { 1, 'LTRT', Y, 'drink', WATERS },
+  { 1, 'LTRT', Y, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33 (v7: Y, was D-pad right)
+  { 1, 'LTRT', D, 'food', FOODS },                                         -- +5% kill XP (Well Fed) (v7: was X)
+  { 1, 'LTRT', R, 'drink', WATERS },                                       -- (v7: was Y)
   { 1, 'LTRT', B, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the aura
   -- SET 2 (LB+RB, D-pad right): travel and utility, same places as before.
   { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40)
