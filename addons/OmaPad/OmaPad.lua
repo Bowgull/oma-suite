@@ -1340,6 +1340,7 @@ local function twoHander(t)
   local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
   return loc == 'INVTYPE_2HWEAPON'
 end
+local lastFit = ''   -- what the AH fit check last saw (the tip probe records it)
 local function placeTips(quick)   -- quick: at the moment the game shows it, sizes may still be the last item's: decide nothing new
   local x, y, limit, s = AHL.tipAt[1], AHL.tipAt[2], 1910, AHL.tip
   local panel = panelOn and openPanel()
@@ -1384,6 +1385,12 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
         end
         local fit = boxes > 0 and (AHL.bottom - y - fixed) / boxes or s
         if fit < AHL.tipMin then sp.left = true elseif fit < s then sp.s = math.min(sp.s or s, fit) end
+        local hs = {}
+        for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+          local t = rawget(_G, n); hs[#hs + 1] = n:sub(1, 8) .. '=' .. ((t and t:IsShown() and t.GetHeight) and string.format('%d', (t:GetHeight() or 0) * ue * PX) or 'off')
+        end
+        local _, bTop2 = px(bags)
+        lastFit = string.format('FIT bags %d-%d y=%d boxes=%d fixed=%d fit=%.2f left=%s s=%s | %s', bTop2 or -1, bBottom or -1, y, boxes, fixed, fit, tostring(sp.left), tostring(sp.s), table.concat(hs, ' '))
       end
       s = sp.s or s
       if sp.left then
@@ -1642,6 +1649,7 @@ local last = {}
 probeDrv:SetScript('OnUpdate', function()
   if not Probe.on then return end
   if GetTime() > Probe.stop then Probe.on = false; OmaPadDB.tipProbe = Probe.rows; say('tip probe: done, ' .. #Probe.rows .. ' lines; /reload to save'); return end
+  if lastFit ~= last.fit then last.fit = lastFit; rec(lastFit) end
   for _, n in ipairs(PROBE_TIPS) do
     local t = rawget(_G, n)
     if t then
