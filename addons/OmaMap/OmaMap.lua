@@ -585,6 +585,10 @@ end
 -- with it. Measured on his screen: buffs y 14-56 px with their timers; 64 px = 46 UI units (1 unit = 1.406 px at UI
 -- scale 1, the -10 it had drew at 14 px). Saved in the active layout; a /reload draws it (and clears any taint).
 M.DEBUFF_Y = -46
+-- 2026-11-28, seen after the first move: a debuff's timer is drawn left of its icon and landed on the second buff row
+-- (11 buffs wrap to two rows). The buff block moves 34 px left (24 units: offsetX -288 -> -312) so the timer has 42 px
+-- of room; the debuff column can't go right (the minimap frame starts 12 px from it).
+M.BUFF_X = -312
 function M.debuffsBelowBuffs()
   if InCombatLockdown() then print('|cffc8c6b0OmaMap:|r not in a fight.'); return end
   local L = C_EditMode and C_EditMode.GetLayouts and C_EditMode.GetLayouts()
@@ -596,13 +600,15 @@ function M.debuffsBelowBuffs()
       for _, sy in ipairs(y.systems or {}) do
         if sy.system == 6 and sy.systemIndex == 2 and sy.anchorInfo then
           sy.isInDefaultPosition = false; sy.anchorInfo.offsetY = M.DEBUFF_Y; done = true
+        elseif sy.system == 6 and sy.systemIndex == 1 and sy.anchorInfo then
+          sy.isInDefaultPosition = false; sy.anchorInfo.offsetX = M.BUFF_X
         end
       end
     end
   end
   if not done then print('|cffc8c6b0OmaMap:|r no debuff frame in the layout ' .. tostring(info.layoutName) .. '.'); return end
   C_EditMode.SaveLayouts(L)
-  print('|cffc8c6b0OmaMap:|r debuffs now start under the buffs. /reload to see it.')
+  print('|cffc8c6b0OmaMap:|r debuffs start under the buffs, buffs leave room for their timers. /reload to see it.')
 end
 SLASH_OMAMAP1 = '/omamap'
 SlashCmdList.OMAMAP = function(msg)
