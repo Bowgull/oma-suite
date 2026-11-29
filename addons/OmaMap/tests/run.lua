@@ -266,7 +266,7 @@ end
 tests['/omamap debuffs: the debuff column starts under the buffs in the active layout, saved for a reload'] = function()
   world(); fire('PLAYER_LOGIN')
   local deb = { system = 6, systemIndex = 2, isInDefaultPosition = true, anchorInfo = { point = 'TOPRIGHT', offsetX = -250, offsetY = -10 } }
-  local buf = { system = 6, systemIndex = 1, anchorInfo = { offsetY = -10 } }
+  local buf = { system = 6, systemIndex = 1, anchorInfo = { offsetX = -288, offsetY = -10 } }
   local other = { layoutName = 'Modern', systems = { { system = 6, systemIndex = 2, anchorInfo = { offsetY = -10 } } } }
   local L = { layouts = { other, { layoutName = 'Couch', systems = { buf, deb } } } }
   local saved
@@ -275,7 +275,7 @@ tests['/omamap debuffs: the debuff column starts under the buffs in the active l
   _G.InCombatLockdown = function() return false end
   SlashCmdList.OMAMAP('debuffs')
   eq(deb.anchorInfo.offsetY, -46); eq(deb.isInDefaultPosition, false); eq(deb.anchorInfo.offsetX, -250, 'same column')
-  eq(buf.anchorInfo.offsetY, -10, 'buffs untouched'); eq(other.systems[1].anchorInfo.offsetY, -10, 'other layouts untouched'); ok(saved == L, 'saved')
+  eq(buf.anchorInfo.offsetY, -10, 'buffs keep their height'); eq(buf.anchorInfo.offsetX, -312, 'buffs 34 px left for the debuff timers'); eq(other.systems[1].anchorInfo.offsetY, -10, 'other layouts untouched'); ok(saved == L, 'saved')
   _G.InCombatLockdown = function() return true end; saved = nil; SlashCmdList.OMAMAP('debuffs'); eq(saved, nil, 'never in a fight')
   _G.InCombatLockdown = function() return false end
 end
