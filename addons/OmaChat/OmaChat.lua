@@ -438,3 +438,32 @@ SlashCmdList.OMACHAT = function(m)
   print("|cffb48cffOmaChat:|r colour test on for 15 s (the chat strip is paused)")
   C_Timer.After(15, function() ramp:Hide(); strip:Show() end)
 end
+
+-- ---------- The chat window's place (sheet omashu/wow/60, option 1, approved 2026-11-29) ----------
+-- Chat sits in the bottom-left as one column with Polestar's guide window: the same left and right edges (x 51 and
+-- 457 on the 1920 x 1080 TV) and 18 px off the bottom, which keeps it clear of the pixel strip above (the strip is the
+-- bottom pixel row, about 105 px wide, and always draws on top). Measured on the TV, not guessed: the edit box's
+-- border is what the eye reads as the chat's edge, so that is what's placed. Numbers are TV pixels, scaled for any
+-- other screen height. Edit Mode puts the chat back where it keeps it on every load, so this runs after it.
+local CHAT_L, CHAT_R, CHAT_B, TV_H = 51, 457, 18, 1080
+local function placeChat()
+  local f, eb = ChatFrame1, ChatFrame1EditBox
+  if not (f and eb and f:GetLeft() and eb:GetLeft()) then return end
+  local _, ph = GetPhysicalScreenSize()
+  local k = ph / TV_H                                     -- TV pixels to this screen's pixels
+  local function px(v, fr) return v * fr:GetEffectiveScale() * ph / 768 end     -- frame units to screen pixels
+  local function un(p, fr) return p * 768 / ph / fr:GetEffectiveScale() end     -- screen pixels to frame units
+  local wantW = (CHAT_R - CHAT_L) * k
+  f:SetWidth(f:GetWidth() + un(wantW - px(eb:GetWidth(), eb), f))   -- the edit box spans the chat's width
+  local dx = CHAT_L * k - px(eb:GetLeft(), eb)
+  local dy = CHAT_B * k - px(eb:GetBottom(), eb)
+  local l, b = f:GetLeft(), f:GetBottom()
+  f:ClearAllPoints()
+  f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l + un(dx, f), b + un(dy, f))
+end
+local cp = CreateFrame("Frame")
+cp:RegisterEvent("PLAYER_ENTERING_WORLD"); cp:RegisterEvent("DISPLAY_SIZE_CHANGED"); cp:RegisterEvent("UI_SCALE_CHANGED")
+pcall(cp.RegisterEvent, cp, "EDIT_MODE_LAYOUTS_UPDATED")
+cp:SetScript("OnEvent", function()   -- twice: the second pass settles anything the first moved
+  C_Timer.After(0.5, function() pcall(placeChat) end); C_Timer.After(1.5, function() pcall(placeChat) end)
+end)
