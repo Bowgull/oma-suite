@@ -465,29 +465,45 @@ tests['auction house: a stack a little too tall shrinks just enough to end above
 end
 tests['auction house: a stack far too tall keeps its size and goes left of the bags'] = function()
   local w, c1, c2 = ahTips(); c1.h, c2.h = 200, 200
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()   -- two readings (the AH redraws ~5 times a second)
   ok(c1.pts[1][1] == 'TOPRIGHT', 'left of the bags'); ok(w.tip.scale == 0.9, 'full size: ' .. tostring(w.tip.scale))
+end
+tests['auction house: a compare box shown for one instant does not send the stack left (Joshua 2026-11-28: "some work and some do not")'] = function()
+  local w, c1, c2 = ahTips(); hidden = false
+  c2.h = 400                                   -- the second box flashes up for one redraw, far too tall
+  OmaPadPutTipsForTest()
+  c2.shown = false                             -- then it's gone: the real stack fits
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags: ' .. tostring(c1.pts[1][1]))
+end
+tests['auction house: sent left by two bad readings, it comes back under the bags after three that fit'] = function()
+  local w, c1, c2 = ahTips(); c2.h = 400
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'two readings that don\'t fit: left of the bags')
+  c2.shown = false
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'three that fit: back under the bags')
 end
 tests['auction house: tall bags, no room under them: the stack goes left of the bags, tops level'] = function()
   local w, c1 = ahTips()
   w.bags.t, w.bags.h = 740, 640   -- the bag window reaches near the bottom of the screen
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
   local e = PXT
   local p = c1.pts[1]
   ok(p[1] == 'TOPRIGHT', 'right edge anchored: grows left')
   ok(math.abs(p[4] - (900 * 0.70 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
 end
-tests['auction house: the spot settles one way per tooltip and never flips back (the AH re-shows it ~5 times a second)'] = function()
+tests['auction house: the spot holds against single readings (the AH re-shows it ~5 times a second)'] = function()
   local w, c1 = ahTips()
   local link = 'item:1'; w.tip.GetItem = function() return 'Thing', link end
   OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPLEFT', 'short: under the bags')
   w.tip.h = 900                                   -- the lines fill in: no room under the bags
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPRIGHT', 'tall: left of the bags')
   w.tip.h = 120                                   -- a refresh measures it short again
   OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: stays left of the bags, no flip back')
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: one short reading does not flip it back')
   link = 'item:2'                                 -- another item gets its own spot
   OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPLEFT', 'next item: decided afresh')

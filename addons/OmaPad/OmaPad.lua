@@ -1372,19 +1372,31 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       -- The stack's height at scale 1 (boxes) plus its fixed gaps (the Equipped tab, the gap between boxes). If it
       -- doesn't fit above the XP bar at full size, it shrinks just enough, down to tipMin; past that it goes left.
       if not quick then
+        -- 2026-11-28 (Joshua: "some work and some do not ... the math is incorrect somewhere"): only boxes really on
+        -- screen count (visible, not faded), the auction house's own tooltip before the bags' one, and one bad reading
+        -- never decides: the AH redraws ~5 times a second and can show a compare box for an instant. Two readings
+        -- in a row that don't fit send it left; three that fit bring it back under the bags.
         local ue, boxes, fixed, item = UIParent:GetEffectiveScale(), 0, 0, nil
-        for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip' }) do
-          local t = rawget(_G, n); if t and t:IsShown() and t.GetHeight then item = t; boxes = boxes + (t:GetHeight() or 0) * ue * PX; break end
+        local function seen(t) return t and t.IsVisible and t:IsVisible() and t.GetHeight and (t:GetHeight() or 0) > 1 and (not t.GetAlpha or t:GetAlpha() > 0.05) end
+        for _, n in ipairs({ 'GameTooltip', 'NotGameTooltipKroGamepadBags' }) do
+          local t = rawget(_G, n); if seen(t) then item = t; boxes = boxes + t:GetHeight() * ue * PX; break end
         end
         local only1 = twoHander(item)
         for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
           local t = rawget(_G, n)
-          if t and t:IsShown() and t.GetHeight and not (only1 and n == 'ShoppingTooltip2') then
-            boxes = boxes + (t:GetHeight() or 0) * ue * PX; fixed = fixed + tabPx(t) + AHL.gap
+          if seen(t) and not (only1 and n == 'ShoppingTooltip2') then
+            boxes = boxes + t:GetHeight() * ue * PX; fixed = fixed + tabPx(t) + AHL.gap
           end
         end
         local fit = boxes > 0 and (AHL.bottom - y - fixed) / boxes or s
-        if fit < AHL.tipMin then sp.left = true elseif fit < s then sp.s = math.min(sp.s or s, fit) end
+        if fit < AHL.tipMin then
+          sp.bad = (sp.bad or 0) + 1; sp.good = 0
+          if sp.bad >= 2 then sp.left = true end
+        else
+          sp.good = (sp.good or 0) + 1; sp.bad = 0
+          if sp.left and sp.good >= 3 then sp.left = false end
+          if fit < s then sp.s = math.min(sp.s or s, fit) end
+        end
         local hs = {}
         for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
           local t = rawget(_G, n); hs[#hs + 1] = n:sub(1, 8) .. '=' .. ((t and t:IsShown() and t.GetHeight) and string.format('%d', (t:GetHeight() or 0) * ue * PX) or 'off')
@@ -1437,9 +1449,11 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       local h = function(t) return (t:GetHeight() or 0) * t:GetScale() * ue * PX end
       local bottom = y + h(main) + AHL.gap
       for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n); if t and t:IsShown() then bottom = bottom + tabPx(t) + h(t) end
+        local t = rawget(_G, n)
+        if t and t.IsVisible and t:IsVisible() and (t:GetHeight() or 0) > 1 and not (only1 and n == 'ShoppingTooltip2') then bottom = bottom + tabPx(t) + h(t) end
       end
-      if bottom > AHL.bottom then sp.beside = true end
+      if bottom > AHL.bottom + 2 then sp.besideBad = (sp.besideBad or 0) + 1 else sp.besideBad = 0 end   -- two readings in a row, as above
+      if (sp.besideBad or 0) >= 2 then sp.beside = true end
     end
     if sp and sp.beside and not sp.left then
       local first = rawget(_G, 'ShoppingTooltip1')
