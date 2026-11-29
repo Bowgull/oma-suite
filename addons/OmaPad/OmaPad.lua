@@ -1744,6 +1744,10 @@ local function scenicApply(a)
   if ui and ui.SetAlpha then ui:SetAlpha(a) end
   leftovers(a)
   if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
+  -- OmaChat's strip (a few dark pixels in the corner) is how the phone reads chat: it must not fade with the rest
+  -- (Joshua 2026-11-28: "I can't find what people are saying"; the strip went dark every time scenic was on)
+  local st = rawget(_G, 'OmashuStrip')
+  if st and st.SetIgnoreParentAlpha then st:SetIgnoreParentAlpha(Scenic.on or a < 1) end
 end
 -- frame times around a switch: /omapad scenicprobe on (prints worst and average after each switch)
 local function probe(on)

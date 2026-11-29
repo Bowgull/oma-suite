@@ -662,6 +662,13 @@ tests['scenic: the spyglass fades everything but the minimap, and back'] = funct
   w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
   pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
 end
+tests['scenic: OmaChat\'s strip never fades (the phone reads chat from it)'] = function()
+  local w = scenicWorld()
+  local st = { ign = false }; function st:SetIgnoreParentAlpha(v) self.ign = v end; _G.OmashuStrip = st
+  pad('scenic'); eq(st.ign, true, 'strip ignores the fade from the first frame'); w.tick(0.7); eq(st.ign, true, 'still, fully faded')
+  pad('scenic'); w.tick(0.25); eq(st.ign, false, 'back to normal after')
+  _G.OmashuStrip = nil
+end
 tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) fades with it and comes back as it was'] = function()
   local w = scenicWorld()
   local bg = { a = 1, ign = true }; function bg:IsIgnoringParentAlpha() return self.ign end
