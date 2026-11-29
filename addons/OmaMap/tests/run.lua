@@ -263,6 +263,22 @@ tests['the apron bottom is published for the meters (at or above ~300 from the t
   world(); fire('PLAYER_LOGIN')
   near(OmaMap.bottom, 47 + 743 * S, 'map top 47 + apron')
 end
+tests['/omamap debuffs: the debuff column starts under the buffs in the active layout, saved for a reload'] = function()
+  world(); fire('PLAYER_LOGIN')
+  local deb = { system = 6, systemIndex = 2, isInDefaultPosition = true, anchorInfo = { point = 'TOPRIGHT', offsetX = -250, offsetY = -10 } }
+  local buf = { system = 6, systemIndex = 1, anchorInfo = { offsetY = -10 } }
+  local other = { layoutName = 'Modern', systems = { { system = 6, systemIndex = 2, anchorInfo = { offsetY = -10 } } } }
+  local L = { layouts = { other, { layoutName = 'Couch', systems = { buf, deb } } } }
+  local saved
+  _G.C_EditMode = { GetLayouts = function() return L end, SaveLayouts = function(x) saved = x end }
+  _G.EditModeManagerFrame = { GetActiveLayoutInfo = function() return { layoutName = 'Couch' } end }
+  _G.InCombatLockdown = function() return false end
+  SlashCmdList.OMAMAP('debuffs')
+  eq(deb.anchorInfo.offsetY, -46); eq(deb.isInDefaultPosition, false); eq(deb.anchorInfo.offsetX, -250, 'same column')
+  eq(buf.anchorInfo.offsetY, -10, 'buffs untouched'); eq(other.systems[1].anchorInfo.offsetY, -10, 'other layouts untouched'); ok(saved == L, 'saved')
+  _G.InCombatLockdown = function() return true end; saved = nil; SlashCmdList.OMAMAP('debuffs'); eq(saved, nil, 'never in a fight')
+  _G.InCombatLockdown = function() return false end
+end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
 for _, n in ipairs(names) do

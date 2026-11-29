@@ -580,10 +580,35 @@ if hooksecurefunc then
   end
 end
 
+-- /omamap debuffs (Joshua 2026-11-28: "the first debuff is sitting a little bit high and it's clipping with my first buff,
+-- which is my find herbs"): the debuff column (Edit Mode aura system, index 2) starts below the buff row instead of level
+-- with it. Measured on his screen: buffs y 14-56 px with their timers; 64 px = 46 UI units (1 unit = 1.406 px at UI
+-- scale 1, the -10 it had drew at 14 px). Saved in the active layout; a /reload draws it (and clears any taint).
+M.DEBUFF_Y = -46
+function M.debuffsBelowBuffs()
+  if InCombatLockdown() then print('|cffc8c6b0OmaMap:|r not in a fight.'); return end
+  local L = C_EditMode and C_EditMode.GetLayouts and C_EditMode.GetLayouts()
+  local info = EditModeManagerFrame and EditModeManagerFrame.GetActiveLayoutInfo and EditModeManagerFrame:GetActiveLayoutInfo()
+  if not (L and L.layouts and info) then print('|cffc8c6b0OmaMap:|r Edit Mode is not ready.'); return end
+  local done = false
+  for _, y in ipairs(L.layouts) do
+    if y.layoutName == info.layoutName then
+      for _, sy in ipairs(y.systems or {}) do
+        if sy.system == 6 and sy.systemIndex == 2 and sy.anchorInfo then
+          sy.isInDefaultPosition = false; sy.anchorInfo.offsetY = M.DEBUFF_Y; done = true
+        end
+      end
+    end
+  end
+  if not done then print('|cffc8c6b0OmaMap:|r no debuff frame in the layout ' .. tostring(info.layoutName) .. '.'); return end
+  C_EditMode.SaveLayouts(L)
+  print('|cffc8c6b0OmaMap:|r debuffs now start under the buffs. /reload to see it.')
+end
 SLASH_OMAMAP1 = '/omamap'
 SlashCmdList.OMAMAP = function(msg)
   msg = (msg or ''):lower()
   if msg == 'sweep' then M.sweep(); return end
+  if msg == 'debuffs' then M.debuffsBelowBuffs(); return end
   local n = 0; for _ in pairs(M.fades) do n = n + 1 end
   local hid = {}; for k in pairs(M.hidden) do hid[#hid + 1] = k end
   print(('|cffc8c6b0OmaMap %s:|r %s, %s, %d pieces faded, %s, apron ends %s from the top. Hidden buttons: %s'):format(
