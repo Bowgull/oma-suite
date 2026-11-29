@@ -1249,7 +1249,12 @@ local PX = 1080 / 768
 -- 2026-11-27 (Joshua: the bags look small with space to spare): bags 79%, filling the column from just right of the
 -- auction window's tab icons (they end at ~1430 px) to 10 px from the screen's right edge (1440-1910 = 470 px; the bag
 -- window is ~595 px wide unscaled). The item tooltip goes under them, right edges level (placeTips).
-local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 113, 0.79 }, tip = 0.90, tipAt = { 1433, 480 } }
+-- 2026-11-28 (Joshua: tooltips over the auction window, "we have some extra space down in the bottom right corner";
+-- "most readable at the distance that I'm at"). Measured on his screen: tooltip capitals ~10 px = ~10 arcmin at 7 ft
+-- on the 55" TV (ergonomic minimum 16), so tooltips must not shrink much; bag icons read fine smaller. Bags 79% -> 70%
+-- (top kept at y 12: anchor 113 -> 101), a stack that still doesn't fit shrinks to at most 90% of its size (tipMin),
+-- the bottom stops 8 px above the XP bar (1056), and the compare gap is 6 px (was 12; Blizzard's own is ~2-4).
+local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 101, 0.70 }, tip = 0.90, tipMin = 0.81, tipAt = { 1433, 480 }, bottom = 1048, gap = 6 }
 local ahLayoutOn, saved = false, {}
 local TIPS = {}   -- the tooltip frames we move (filled as they're hooked)
 -- TV pixels -> a frame's own SetPoint units at scale s (also right when the game's UI scale is not 1)
@@ -1363,12 +1368,24 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       x, y = sp.x or bLeft, bBottom + 34   -- (the bag window's footer hangs ~26 px below its edge)
       -- No room under the bags for the whole stack (tall bags, a two-hander's Equipped boxes; Joshua 2026-11-27 at the
       -- game's own auction window): the stack goes left of the bag window instead, tops level, growing left.
-      local tall, ue = 0, UIParent:GetEffectiveScale()
-      for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n)
-        if t and t:IsShown() and t.GetHeight then tall = tall + (t:GetHeight() or 0) * s * PX * ue + 40 end
+      -- The stack's height at scale 1 (boxes) plus its fixed gaps (the Equipped tab, the gap between boxes). If it
+      -- doesn't fit above the XP bar at full size, it shrinks just enough, down to tipMin; past that it goes left.
+      if not quick then
+        local ue, boxes, fixed, item = UIParent:GetEffectiveScale(), 0, 0, nil
+        for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip' }) do
+          local t = rawget(_G, n); if t and t:IsShown() and t.GetHeight then item = t; boxes = boxes + (t:GetHeight() or 0) * ue * PX; break end
+        end
+        local only1 = twoHander(item)
+        for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+          local t = rawget(_G, n)
+          if t and t:IsShown() and t.GetHeight and not (only1 and n == 'ShoppingTooltip2') then
+            boxes = boxes + (t:GetHeight() or 0) * ue * PX; fixed = fixed + tabPx(t) + AHL.gap
+          end
+        end
+        local fit = boxes > 0 and (AHL.bottom - y - fixed) / boxes or s
+        if fit < AHL.tipMin then sp.left = true elseif fit < s then sp.s = math.min(sp.s or s, fit) end
       end
-      if not quick and y + tall > 1070 then sp.left = true end
+      s = sp.s or s
       if sp.left then
         local _, bTop = px(bags)
         side, x, y = 'RIGHT', bLeft - 8, bTop
@@ -1405,17 +1422,17 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
     end
   end
   if prev then
-    under(main, prev, U(12, main:GetScale()), side)
+    under(main, prev, U(ahLayoutOn and AHL.gap or 12, main:GetScale()), side)
     -- still runs off the bottom: the item goes left of the Equipped box, tops level (Joshua: "options 2 and 3").
     -- Worked out from the heights, not read back from the screen: a frame just moved still reports its old spot.
     local sp, ue = ahLayoutOn and spotFor(), UIParent:GetEffectiveScale()
     if sp and not quick and not sp.left and not sp.beside then
       local h = function(t) return (t:GetHeight() or 0) * t:GetScale() * ue * PX end
-      local bottom = y + h(main) + 12
+      local bottom = y + h(main) + AHL.gap
       for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
         local t = rawget(_G, n); if t and t:IsShown() then bottom = bottom + tabPx(t) + h(t) end
       end
-      if bottom > 1070 then sp.beside = true end
+      if bottom > AHL.bottom then sp.beside = true end
     end
     if sp and sp.beside and not sp.left then
       local first = rawget(_G, 'ShoppingTooltip1')

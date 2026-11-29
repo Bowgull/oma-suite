@@ -343,7 +343,7 @@ tests['layouts: the auction house closing hands back to a vendor window still op
   local w = layoutWorld()
   w.merchant.shown = false
   w.fire('AUCTION_HOUSE_SHOW')
-  ok(w.ah.scale == 1.05 and w.bags.scale == 0.79, 'auction house layout')
+  ok(w.ah.scale == 1.05 and w.bags.scale == 0.70, 'auction house layout (bags 70%, 2026-11-28)')
   w.merchant.shown = true                       -- the auctioneer's own window is still up
   w.fire('AUCTION_HOUSE_CLOSED')
   ok(w.ah.scale == 1 and w.ah.pts[1][1] == 'CENTER', 'auction house put back')
@@ -412,7 +412,7 @@ local function ahTips(header)
   w.merchant.shown = false
   w.fire('AUCTION_HOUSE_SHOW')
   w.bags.t, w.bags.h = 740, 200   -- short bags: room for the stack under them
-  local c1 = win('ShoppingTooltip1', 600, 600, 250, 100); local c2 = win('ShoppingTooltip2', 600, 480, 250, 100)
+  local c1 = win('ShoppingTooltip1', 600, 600, 250, 80); local c2 = win('ShoppingTooltip2', 600, 480, 250, 80)   -- fits at full size
   if header then c1.CompareHeader = header end
   return w, c1, c2
 end
@@ -432,7 +432,7 @@ tests['auction house: the Equipped boxes go on top under the bags, right-aligned
   ok(c2.pts[1][1] == 'TOPLEFT' and c2.pts[1][3] == 'BOTTOMLEFT', 'second box under the first, left-aligned')
   local m = w.tip.pts[1]
   ok(m[1] == 'TOPLEFT' and m[3] == 'BOTTOMLEFT', 'item tooltip under the last compare box')
-  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 12 / PXT / 0.9)) < 0.01, 'left-aligned, 12 px under it')
+  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 6 / PXT / 0.9)) < 0.01, 'left-aligned, 6 px under it')
 end
 tests['auction house: no compare box, the item tooltip sits under the bags, right-aligned'] = function()
   local w, c1, c2 = ahTips(); c1.shown = false; c2.shown = false
@@ -453,6 +453,21 @@ tests['auction house: a two-hander shows one Equipped box (the first sums both h
   local m = w.tip.pts[1]
   ok(m[3] == 'BOTTOMLEFT' and math.abs(m[4] - c1.l) < 0.01, 'item tooltip straight under the first box')
 end
+tests['auction house: a stack a little too tall shrinks just enough to end above the XP bar, never below 90%'] = function()
+  local w, c1, c2 = ahTips(); c1.h, c2.h = 100, 100   -- 2026-11-28: his Mining Pick + Farmer's Shovel case
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags')
+  local s = w.tip.scale; ok(s < 0.9 and s >= 0.81, 'shrunk, within the floor: ' .. tostring(s))
+  local _, btm = bagEdge(w)
+  local e = UIParent:GetEffectiveScale() * PXT
+  local total = (c1.h + c2.h + w.tip.h) * s * e + 2 * (28 + 6)
+  ok(math.abs(btm + 34 + total - 1048) < 1, 'ends at the XP bar line: ' .. tostring(btm + 34 + total))
+end
+tests['auction house: a stack far too tall keeps its size and goes left of the bags'] = function()
+  local w, c1, c2 = ahTips(); c1.h, c2.h = 200, 200
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'left of the bags'); ok(w.tip.scale == 0.9, 'full size: ' .. tostring(w.tip.scale))
+end
 tests['auction house: tall bags, no room under them: the stack goes left of the bags, tops level'] = function()
   local w, c1 = ahTips()
   w.bags.t, w.bags.h = 740, 640   -- the bag window reaches near the bottom of the screen
@@ -460,7 +475,7 @@ tests['auction house: tall bags, no room under them: the stack goes left of the 
   local e = PXT
   local p = c1.pts[1]
   ok(p[1] == 'TOPRIGHT', 'right edge anchored: grows left')
-  ok(math.abs(p[4] - (900 * 0.79 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
+  ok(math.abs(p[4] - (900 * 0.70 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
 end
 tests['auction house: the spot settles one way per tooltip and never flips back (the AH re-shows it ~5 times a second)'] = function()
   local w, c1 = ahTips()
