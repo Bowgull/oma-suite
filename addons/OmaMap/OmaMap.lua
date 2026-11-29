@@ -15,7 +15,7 @@
 -- Our frames are created bare and then parented (Forever's gamepad UI watches CreateFrame), unnamed, and take no clicks.
 -- It stands down (no mask, no fades, no art) if another add-on is reshaping the minimap: Leatrix Plus "Enhance minimap",
 -- or BetterBlizzFrames' classic minimap / minimap tweaks / hide minimap / dark mode.
-local M = { masked = false, fades = {}, hidden = {}, version = '0.6.2' }
+local M = { masked = false, fades = {}, hidden = {}, version = '0.8.1' }
 OmaMap = M
 
 local function bare(kind, parent) local f = CreateFrame(kind or 'Frame'); if parent then f:SetParent(parent) end; return f end
@@ -30,14 +30,16 @@ local FRIZ = 'Fonts\\FRIZQT__.TTF'
 -- one a long plaque. Both are drawn in three slices (left, stretching middle, right) so they can change width.
 local MAPW = 556
 local BASE = { x = -70, y = -66, w = 708, h = 708, tex = 1024 }
-local HOUS = { x = 88, y = 594, w = 380, h = 114, left = 160, right = 160, shrink = 56, tw = 1024, th = 256 }
-local PLQ = { y = 655, w = 588, h = 88, pad = 10, left = 40, right = 40, ph = 68, wmax = 568, wmin = 120, namepad = 20, tw = 1024, th = 128 }
+local HOUS = { x = 88, y = 594, w = 380, h = 92, left = 160, right = 160, shrink = 56, tw = 1024, th = 256 }
+local PLQ = { y = 672, w = 794, h = 102, left = 44, right = 56, mid = 397, inset = 12, extra = 26, ph = 66, step = 34, wmax = 568, wmin = 120, namepad = 20, tw = 1024, th = 128 }
+-- 0.7 (Joshua 2026-11-28, "one shared unit"): the two concave step pieces that join the housing's sides to the base's top
+local STEPS = { w = 44, h = 36, lx = -26, ly = -18, rx = -18, ry = -18, ru = 48, tw = 128, th = 64 }
 local CELL = { w = 56, h = 82, cx = 2, cy = 2, colonX = 616, colonW = 17, tw = 1024, th = 256 }
 local WINT = { w = 281, h = 109, rowh = 128, tw = 512, th = 512, left = 90, right = 40, mid0 = 150, mid1 = 154 }
-local CLOCK = { w4 = 271, w3 = 215, h = 99, x = 278, y = 562, cw = 48, gap = 8, colon = 17, pad = 15 }
-local NAME = { size = 38 }
+local CLOCK = { w4 = 271, w3 = 215, h = 99, x = 278, y = 562, cw = 48, gap = 8, colon = 17, pad = 15, hw4 = 304, hw3 = 248, hb = 677 }
+local NAME = { size = 38, cy = 709 }
 local WOOD_RIGHT = 602
-local function apronBottom(pw) return PLQ.y + PLQ.pad + PLQ.ph end
+local function apronBottom() return CLOCK.hb + PLQ.ph end
 M.layout = { base = BASE, housing = HOUS, plaque = PLQ, clock = CLOCK, name = NAME }
 
 -- wood (+1) and everything in the apron (+2); Polestar's lines sit at +3, pins at +5 and up, so they all draw over us
@@ -56,6 +58,10 @@ M.base = base
 -- the plaque under the housing (the clock stands on it), the housing over it
 local plaque, housing = {}, {}
 for i = 1, 3 do plaque[i] = tex(wood, 'BORDER', 0, 'plaque', true); housing[i] = tex(wood, 'BORDER', 1, 'housing', true) end
+local steps = { tex(wood, 'BORDER', 2, 'steps', true), tex(wood, 'BORDER', 2, 'steps', true) }
+steps[1]:SetTexCoord(0, STEPS.w / STEPS.tw, 0, STEPS.h / STEPS.th)
+steps[2]:SetTexCoord(STEPS.ru / STEPS.tw, (STEPS.ru + STEPS.w) / STEPS.tw, 0, STEPS.h / STEPS.th)
+M.steps = steps
 -- the clock window in three slices, back under the cards and front over them
 local back, front = {}, {}
 for i = 1, 3 do back[i] = tex(face, 'BACKGROUND', 0, 'window', true); front[i] = tex(face, 'OVERLAY', 1, 'window', true) end
@@ -132,6 +138,13 @@ function M.layoutClock()
   local g = M.grow
   local hw = HOUS.w - HOUS.shrink * (1 - g)
   slices(housing, HOUS.tw, HOUS.th, 0, 0, HOUS.w, HOUS.h, HOUS.left, HOUS.right, HOUS.w / 2 - 2, CLOCK.x - hw / 2, HOUS.y, hw)
+  -- the step pieces ride the housing's outer corners, so its sides always curve into the base's top
+  local ho = M.housingWidth()
+  M.stepAlpha()
+  at(steps[1], CLOCK.x - ho / 2 + STEPS.lx, CLOCK.hb + STEPS.ly, STEPS.w, STEPS.h)
+  at(steps[2], CLOCK.x + ho / 2 + STEPS.rx, CLOCK.hb + STEPS.ry, STEPS.w, STEPS.h)
+  -- the base hugs the name and is never narrower than the housing; while the clock grows or shrinks it follows
+  if M.motion and M.motion.phase == 'still' and scale > 0 then local w = M.wantWidth(); if math.abs(w - M.pw) > 0.01 then M.pw = w; M.layoutPlaque() end end
   local w = CLOCK.w3 + (CLOCK.w4 - CLOCK.w3) * g
   local full = w + 10
   local wx = CLOCK.x - full / 2
@@ -150,10 +163,19 @@ end
 
 -- ---- the plaque: its width follows the name
 M.pw = PLQ.wmin
+function M.housingWidth() return CLOCK.hw3 + (CLOCK.hw4 - CLOCK.hw3) * (M.grow or 0) end
+-- 0.7.1 (Joshua 2026-11-28, sheet 52 approved): the base hugs the name again (the zone-name study: text + 20 a side),
+-- never narrower than the housing above it. The step pieces show only as far as the base reaches past the housing:
+-- full at a whole step, gone when the base is flush (short names), so the unit reads as one carved block either way.
+function M.stepAlpha()
+  local lip = (M.pw - M.housingWidth()) / 2
+  local a = math.max(0, math.min(1, (lip - 6) / (PLQ.step - 6)))
+  steps[1]:SetAlpha(a); steps[2]:SetAlpha(a)
+end
 function M.layoutPlaque()
   if scale == 0 then return end
-  local full = M.pw + 2 * PLQ.pad
-  slices(plaque, PLQ.tw, PLQ.th, 0, 0, PLQ.w, PLQ.h, PLQ.left, PLQ.right, PLQ.w / 2 - 2, CLOCK.x - full / 2, PLQ.y, full)
+  M.stepAlpha()
+  slices(plaque, PLQ.tw, PLQ.th, 0, 0, PLQ.w, PLQ.h, PLQ.left, PLQ.right, PLQ.mid, CLOCK.x - M.pw / 2 - PLQ.inset, PLQ.y, M.pw + PLQ.inset + PLQ.extra)
 end
 
 -- ---- motion (Joshua 2026-11-28: "applying absolutely every single smooth motion principle"). One OnUpdate on our own
@@ -222,7 +244,7 @@ function M.setName(text)
 end
 function M.wantWidth()
   local w = (name:GetStringWidth() or 0) / math.max(scale, 0.0001) + 2 * PLQ.namepad
-  return math.min(PLQ.wmax, math.max(PLQ.wmin, w))
+  return math.min(PLQ.wmax, math.max(PLQ.wmin, M.housingWidth() + 4, w))
 end
 
 -- the five shading bands: each clips the same text to a fifth of the letters' height (cap top to baseline-ish)
@@ -251,7 +273,7 @@ function M.place()
   wood:ClearAllPoints(); wood:SetAllPoints(Minimap); wood:SetFrameLevel(lvl + 1)
   face:ClearAllPoints(); face:SetAllPoints(Minimap); face:SetFrameLevel(lvl + 2)
   at(base, BASE.x, BASE.y, BASE.w, BASE.h)
-  local ny = PLQ.y + PLQ.pad + PLQ.ph / 2 + 1
+  local ny = NAME.cy
   local p1 = onePixel()
   local nx, nyy = snap(px(MAPW / 2)), snap(px(ny))
   name:ClearAllPoints(); name:SetPoint('CENTER', Minimap, 'TOPLEFT', nx, -nyy)
@@ -281,11 +303,111 @@ function M.buffTip(t)
     t:ClearAllPoints(); t:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', px(WOOD_RIGHT), -px(apronBottom() + 24))
   end)
 end
+-- pointing at a buff or debuff with the controller opens a second tooltip (GameTooltip); the game hangs it off the
+-- icon, over the enemy frame. It goes in the same column, under the pop-up when that is up (Joshua 2026-11-28: "Yes,
+-- B and stacked"), so the two never cover each other or the enemy frame.
+-- which aura frame a tooltip's owner sits in: 'buff', 'debuff' or nil
+local function auraKind(o)
+  local f = o
+  for _ = 1, 5 do
+    if not f then return nil end
+    if f == rawget(_G, 'BuffFrame') then return 'buff' end
+    if f == rawget(_G, 'DebuffFrame') then return 'debuff' end
+    f = f.GetParent and f:GetParent()
+  end
+  return nil
+end
+local function auraButton(o) return auraKind(o) ~= nil end
+
+-- the aura tooltips' edge says what they are (Joshua 2026-11-28, mockup 51-auras/tipedge: "Tooltip looks fantastic. I
+-- approve."): verdigris for a buff, amber for a debuff (the clock's day and night colours). Our own frame laid round
+-- the game's tooltip: a 2 px line on its edge and a soft 8 px glow outside it; nothing set on the tooltip itself.
+local EDGE = { buff = { 0.384, 0.659, 0.573 }, debuff = { 0.941, 0.588, 0.235 } }
+-- v2 (2026-11-28, Joshua: the strip version had "sharp edges ... like there's a black hole behind it"): one rounded
+-- shape from two nine-slice textures (art/tipglow, art/tipline: 64 px, 16 px corners, glow margin 12 px), so the glow
+-- falls off smoothly all round and the 2 px line has round corners and a lighter top edge.
+local edges = {}
+M.edges = edges
+local NS, NC, NM = 64, 16, 12
+local function nine(e, file, layer, sub, blend)
+  local t = {}
+  for i = 1, 9 do
+    local x = e:CreateTexture(nil, layer, nil, sub); x:SetTexture(ART .. file); if blend then x:SetBlendMode(blend) end
+    if x.SetSnapToPixelGrid then x:SetSnapToPixelGrid(false); x:SetTexelSnappingBias(0) end
+    t[i] = x
+  end
+  return t
+end
+local function lay(t, e, c)
+  local u = { 0, NC / NS, (NS - NC) / NS, 1 }
+  local pts = { { 'TOPLEFT', 'TOPLEFT' }, { 'TOP', 'TOP' }, { 'TOPRIGHT', 'TOPRIGHT' }, { 'LEFT', 'LEFT' }, { 'CENTER', 'CENTER' },
+    { 'RIGHT', 'RIGHT' }, { 'BOTTOMLEFT', 'BOTTOMLEFT' }, { 'BOTTOM', 'BOTTOM' }, { 'BOTTOMRIGHT', 'BOTTOMRIGHT' } }
+  for row = 0, 2 do for col = 0, 2 do
+    local x = t[row * 3 + col + 1]; x:ClearAllPoints()
+    x:SetTexCoord(u[col + 1], u[col + 2], u[row + 1], u[row + 2])
+    local l = col == 0 and 'LEFT' or col == 2 and 'RIGHT' or nil
+    local tp = row == 0 and 'TOP' or row == 2 and 'BOTTOM' or nil
+    -- corners fixed size; edges stretch between the corners
+    if l and tp then x:SetPoint(tp .. l, e, tp .. l); x:SetSize(c, c)
+    elseif tp then x:SetPoint(tp .. 'LEFT', e, tp .. 'LEFT', c, 0); x:SetPoint(tp .. 'RIGHT', e, tp .. 'RIGHT', -c, 0); x:SetHeight(c)
+    elseif l then x:SetPoint('TOP' .. l, e, 'TOP' .. l, 0, -c); x:SetPoint('BOTTOM' .. l, e, 'BOTTOM' .. l, 0, c); x:SetWidth(c)
+    else x:SetPoint('TOPLEFT', e, 'TOPLEFT', c, -c); x:SetPoint('BOTTOMRIGHT', e, 'BOTTOMRIGHT', -c, c) end
+  end end
+end
+local function newEdge()
+  local e = bare('Frame', UIParent); e:EnableMouse(false); e:SetFrameStrata('TOOLTIP'); e:Hide()
+  e.glow = nine(e, 'tipglow', 'OVERLAY', 1, 'ADD'); e.line = nine(e, 'tipline', 'OVERLAY', 2)
+  e.fadeIn = e:CreateAnimationGroup()
+  local a = e.fadeIn:CreateAnimation('Alpha'); a:SetFromAlpha(0); a:SetToAlpha(1); a:SetDuration(0.18); a:SetSmoothing('OUT')
+  return e
+end
+local function edgeFor(t)
+  local e = edges[t]; if e then return e end
+  e = newEdge(); edges[t] = e
+  if t.HookScript then t:HookScript('OnHide', function() e:Hide() end) end
+  return e
+end
+function M.edge(t, kind)
+  if not t then return end
+  local e = edges[t]
+  if not kind then if e then e:Hide() end return end
+  e = edgeFor(t)
+  local c = EDGE[kind]
+  local p = onePixel()
+  -- the texture's border sits NM px in from its edge; the tooltip's own border sits ~2 px in from its frame
+  local out = (NM - 2) * p
+  e:ClearAllPoints(); e:SetPoint('TOPLEFT', t, 'TOPLEFT', -out, out); e:SetPoint('BOTTOMRIGHT', t, 'BOTTOMRIGHT', out, -out)
+  if t.GetFrameLevel then e:SetFrameLevel((t:GetFrameLevel() or 1) + 5) end
+  lay(e.glow, e, NC * p); lay(e.line, e, NC * p)
+  for i = 1, 9 do e.glow[i]:SetVertexColor(c[1], c[2], c[3], 0.9); e.line[i]:SetVertexColor(c[1], c[2], c[3], 1) end
+  if not e:IsShown() then e:Show(); e.fadeIn:Play() end
+end
+
+M.auraButton = auraButton
+function M.hoverTip(t)
+  if M.down or scale == 0 or not t then return end
+  pcall(function()
+    if t.SetAnchorType then t:SetAnchorType('ANCHOR_NONE') end
+    t:ClearAllPoints()
+    local pop = rawget(_G, 'BuffFrameTooltip')
+    if pop and pop:IsShown() then t:SetPoint('TOPRIGHT', pop, 'BOTTOMRIGHT', 0, -px(16))
+    else t:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', px(WOOD_RIGHT), -px(apronBottom() + 24)) end
+  end)
+end
 local function hookBuffTip()
   local t = rawget(_G, 'BuffFrameTooltip')
   if t and not M.tipHooked and hooksecurefunc then
     M.tipHooked = true
-    hooksecurefunc(t, 'SetOwner', function(self) M.buffTip(self) end)
+    hooksecurefunc(t, 'SetOwner', function(self, owner)
+      M.buffTip(self); M.edge(self, auraKind(owner) or 'buff')
+      local g = rawget(_G, 'GameTooltip')               -- a pointing tooltip already up moves under the new pop-up
+      if g and g:IsShown() and g.GetOwner then local ok, o = pcall(g.GetOwner, g); if ok and auraButton(o) then M.hoverTip(g) end end
+    end)
+  end
+  local g = rawget(_G, 'GameTooltip')
+  if g and not M.hoverHooked and hooksecurefunc then
+    M.hoverHooked = true
+    hooksecurefunc(g, 'SetOwner', function(self, owner) local k = auraKind(owner); if k then M.hoverTip(self) end; M.edge(self, k) end)
   end
 end
 
@@ -458,10 +580,41 @@ if hooksecurefunc then
   end
 end
 
+-- /omamap debuffs (Joshua 2026-11-28: "the first debuff is sitting a little bit high and it's clipping with my first buff,
+-- which is my find herbs"): the debuff column (Edit Mode aura system, index 2) starts below the buff row instead of level
+-- with it. Measured on his screen: buffs y 14-56 px with their timers; 64 px = 46 UI units (1 unit = 1.406 px at UI
+-- scale 1, the -10 it had drew at 14 px). Saved in the active layout; a /reload draws it (and clears any taint).
+M.DEBUFF_Y = -46
+-- 2026-11-28, seen after the first move: a debuff's timer is drawn left of its icon and landed on the second buff row
+-- (11 buffs wrap to two rows). The buff block moves 34 px left (24 units: offsetX -288 -> -312) so the timer has 42 px
+-- of room; the debuff column can't go right (the minimap frame starts 12 px from it).
+M.BUFF_X = -312
+function M.debuffsBelowBuffs()
+  if InCombatLockdown() then print('|cffc8c6b0OmaMap:|r not in a fight.'); return end
+  local L = C_EditMode and C_EditMode.GetLayouts and C_EditMode.GetLayouts()
+  local info = EditModeManagerFrame and EditModeManagerFrame.GetActiveLayoutInfo and EditModeManagerFrame:GetActiveLayoutInfo()
+  if not (L and L.layouts and info) then print('|cffc8c6b0OmaMap:|r Edit Mode is not ready.'); return end
+  local done = false
+  for _, y in ipairs(L.layouts) do
+    if y.layoutName == info.layoutName then
+      for _, sy in ipairs(y.systems or {}) do
+        if sy.system == 6 and sy.systemIndex == 2 and sy.anchorInfo then
+          sy.isInDefaultPosition = false; sy.anchorInfo.offsetY = M.DEBUFF_Y; done = true
+        elseif sy.system == 6 and sy.systemIndex == 1 and sy.anchorInfo then
+          sy.isInDefaultPosition = false; sy.anchorInfo.offsetX = M.BUFF_X
+        end
+      end
+    end
+  end
+  if not done then print('|cffc8c6b0OmaMap:|r no debuff frame in the layout ' .. tostring(info.layoutName) .. '.'); return end
+  C_EditMode.SaveLayouts(L)
+  print('|cffc8c6b0OmaMap:|r debuffs start under the buffs, buffs leave room for their timers. /reload to see it.')
+end
 SLASH_OMAMAP1 = '/omamap'
 SlashCmdList.OMAMAP = function(msg)
   msg = (msg or ''):lower()
   if msg == 'sweep' then M.sweep(); return end
+  if msg == 'debuffs' then M.debuffsBelowBuffs(); return end
   local n = 0; for _ in pairs(M.fades) do n = n + 1 end
   local hid = {}; for k in pairs(M.hidden) do hid[#hid + 1] = k end
   print(('|cffc8c6b0OmaMap %s:|r %s, %s, %d pieces faded, %s, apron ends %s from the top. Hidden buttons: %s'):format(

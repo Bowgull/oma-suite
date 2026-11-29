@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 5 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 6 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -179,9 +179,9 @@ LAYOUTS.PALADIN = {
   { 1, 'none', D, 'item', BOMBS },                                         -- best throwable in the bags
   -- LT + RT: out of the fight
   { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone
-  { 1, 'LTRT', R, 'macro', 'Polestar' },                                   -- guide on/off
+  { 1, 'LTRT', D, 'macro', 'Polestar' },                                   -- guide on/off (v6: down)
   { 1, 'LTRT', L, 'macro', 'Mastercraft' },                                -- professions window
-  { 1, 'LTRT', D, 'macro', 'Scenic' },                                     -- v5 (Joshua 2026-11-28 "Down is great"): scenic mode, sheet 33
+  { 1, 'LTRT', R, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33 (v6, Joshua 2026-11-28: "scenic view is on the D-pad right and the Polestar hide is on the D-pad down")
   { 1, 'LTRT', X, 'food', FOODS },                                         -- +5% kill XP (Well Fed)
   { 1, 'LTRT', Y, 'drink', WATERS },
   { 1, 'LTRT', B, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the aura
@@ -1249,7 +1249,12 @@ local PX = 1080 / 768
 -- 2026-11-27 (Joshua: the bags look small with space to spare): bags 79%, filling the column from just right of the
 -- auction window's tab icons (they end at ~1430 px) to 10 px from the screen's right edge (1440-1910 = 470 px; the bag
 -- window is ~595 px wide unscaled). The item tooltip goes under them, right edges level (placeTips).
-local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 113, 0.79 }, tip = 0.90, tipAt = { 1433, 480 } }
+-- 2026-11-28 (Joshua: tooltips over the auction window, "we have some extra space down in the bottom right corner";
+-- "most readable at the distance that I'm at"). Measured on his screen: tooltip capitals ~10 px = ~10 arcmin at 7 ft
+-- on the 55" TV (ergonomic minimum 16), so tooltips must not shrink much; bag icons read fine smaller. Bags 79% -> 70%
+-- (top kept at y 12: anchor 113 -> 101), a stack that still doesn't fit shrinks to at most 90% of its size (tipMin),
+-- the bottom stops 8 px above the XP bar (1056), and the compare gap is 6 px (was 12; Blizzard's own is ~2-4).
+local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 101, 0.70 }, tip = 0.90, tipMin = 0.81, tipAt = { 1433, 480 }, bottom = 1048, gap = 6 }
 local ahLayoutOn, saved = false, {}
 local TIPS = {}   -- the tooltip frames we move (filled as they're hooked)
 -- TV pixels -> a frame's own SetPoint units at scale s (also right when the game's UI scale is not 1)
@@ -1335,6 +1340,7 @@ local function twoHander(t)
   local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
   return loc == 'INVTYPE_2HWEAPON'
 end
+local lastFit = ''   -- what the AH fit check last saw (the tip probe records it)
 local function placeTips(quick)   -- quick: at the moment the game shows it, sizes may still be the last item's: decide nothing new
   local x, y, limit, s = AHL.tipAt[1], AHL.tipAt[2], 1910, AHL.tip
   local panel = panelOn and openPanel()
@@ -1363,12 +1369,42 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       x, y = sp.x or bLeft, bBottom + 34   -- (the bag window's footer hangs ~26 px below its edge)
       -- No room under the bags for the whole stack (tall bags, a two-hander's Equipped boxes; Joshua 2026-11-27 at the
       -- game's own auction window): the stack goes left of the bag window instead, tops level, growing left.
-      local tall, ue = 0, UIParent:GetEffectiveScale()
-      for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n)
-        if t and t:IsShown() and t.GetHeight then tall = tall + (t:GetHeight() or 0) * s * PX * ue + 40 end
+      -- The stack's height at scale 1 (boxes) plus its fixed gaps (the Equipped tab, the gap between boxes). If it
+      -- doesn't fit above the XP bar at full size, it shrinks just enough, down to tipMin; past that it goes left.
+      if not quick then
+        -- 2026-11-28 (Joshua: "some work and some do not ... the math is incorrect somewhere"): only boxes really on
+        -- screen count (visible, not faded), the auction house's own tooltip before the bags' one, and one bad reading
+        -- never decides: the AH redraws ~5 times a second and can show a compare box for an instant. Two readings
+        -- in a row that don't fit send it left; three that fit bring it back under the bags.
+        local ue, boxes, fixed, item = UIParent:GetEffectiveScale(), 0, 0, nil
+        local function seen(t) return t and t.IsVisible and t:IsVisible() and t.GetHeight and (t:GetHeight() or 0) > 1 and (not t.GetAlpha or t:GetAlpha() > 0.05) end
+        for _, n in ipairs({ 'GameTooltip', 'NotGameTooltipKroGamepadBags' }) do
+          local t = rawget(_G, n); if seen(t) then item = t; boxes = boxes + t:GetHeight() * ue * PX; break end
+        end
+        local only1 = twoHander(item)
+        for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+          local t = rawget(_G, n)
+          if seen(t) and not (only1 and n == 'ShoppingTooltip2') then
+            boxes = boxes + t:GetHeight() * ue * PX; fixed = fixed + tabPx(t) + AHL.gap
+          end
+        end
+        local fit = boxes > 0 and (AHL.bottom - y - fixed) / boxes or s
+        if fit < AHL.tipMin then
+          sp.bad = (sp.bad or 0) + 1; sp.good = 0
+          if sp.bad >= 2 then sp.left = true end
+        else
+          sp.good = (sp.good or 0) + 1; sp.bad = 0
+          if sp.left and sp.good >= 3 then sp.left = false end
+          if fit < s then sp.s = math.min(sp.s or s, fit) end
+        end
+        local hs = {}
+        for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+          local t = rawget(_G, n); hs[#hs + 1] = n:sub(1, 8) .. '=' .. ((t and t:IsShown() and t.GetHeight) and string.format('%d', (t:GetHeight() or 0) * ue * PX) or 'off')
+        end
+        local _, bTop2 = px(bags)
+        lastFit = string.format('FIT bags %d-%d y=%d boxes=%d fixed=%d fit=%.2f left=%s s=%s | %s', bTop2 or -1, bBottom or -1, y, boxes, fixed, fit, tostring(sp.left), tostring(sp.s), table.concat(hs, ' '))
       end
-      if not quick and y + tall > 1070 then sp.left = true end
+      s = sp.s or s
       if sp.left then
         local _, bTop = px(bags)
         side, x, y = 'RIGHT', bLeft - 8, bTop
@@ -1405,17 +1441,19 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
     end
   end
   if prev then
-    under(main, prev, U(12, main:GetScale()), side)
+    under(main, prev, U(ahLayoutOn and AHL.gap or 12, main:GetScale()), side)
     -- still runs off the bottom: the item goes left of the Equipped box, tops level (Joshua: "options 2 and 3").
     -- Worked out from the heights, not read back from the screen: a frame just moved still reports its old spot.
     local sp, ue = ahLayoutOn and spotFor(), UIParent:GetEffectiveScale()
     if sp and not quick and not sp.left and not sp.beside then
       local h = function(t) return (t:GetHeight() or 0) * t:GetScale() * ue * PX end
-      local bottom = y + h(main) + 12
+      local bottom = y + h(main) + AHL.gap
       for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n); if t and t:IsShown() then bottom = bottom + tabPx(t) + h(t) end
+        local t = rawget(_G, n)
+        if t and t.IsVisible and t:IsVisible() and (t:GetHeight() or 0) > 1 and not (only1 and n == 'ShoppingTooltip2') then bottom = bottom + tabPx(t) + h(t) end
       end
-      if bottom > 1070 then sp.beside = true end
+      if bottom > AHL.bottom + 2 then sp.besideBad = (sp.besideBad or 0) + 1 else sp.besideBad = 0 end   -- two readings in a row, as above
+      if (sp.besideBad or 0) >= 2 then sp.beside = true end
     end
     if sp and sp.beside and not sp.left then
       local first = rawget(_G, 'ShoppingTooltip1')
@@ -1625,6 +1663,7 @@ local last = {}
 probeDrv:SetScript('OnUpdate', function()
   if not Probe.on then return end
   if GetTime() > Probe.stop then Probe.on = false; OmaPadDB.tipProbe = Probe.rows; say('tip probe: done, ' .. #Probe.rows .. ' lines; /reload to save'); return end
+  if lastFit ~= last.fit then last.fit = lastFit; rec(lastFit) end
   for _, n in ipairs(PROBE_TIPS) do
     local t = rawget(_G, n)
     if t then
@@ -1705,6 +1744,10 @@ local function scenicApply(a)
   if ui and ui.SetAlpha then ui:SetAlpha(a) end
   leftovers(a)
   if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
+  -- OmaChat's strip (a few dark pixels in the corner) is how the phone reads chat: it must not fade with the rest
+  -- (Joshua 2026-11-28: "I can't find what people are saying"; the strip went dark every time scenic was on)
+  local st = rawget(_G, 'OmashuStrip')
+  if st and st.SetIgnoreParentAlpha then st:SetIgnoreParentAlpha(Scenic.on or a < 1) end
 end
 -- frame times around a switch: /omapad scenicprobe on (prints worst and average after each switch)
 local function probe(on)

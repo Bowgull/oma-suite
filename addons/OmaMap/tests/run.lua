@@ -22,6 +22,7 @@ local function own(extra)                              -- our own widgets (and o
     if k == 'Show' then return function() t.shown = true end end
     if k == 'Hide' then return function() t.shown = false end end
     if k == 'IsShown' then return function() return t.shown == true end end
+    if k == 'SetShown' then return function(_, v) t.shown = v and true or false end end
     if k == 'SetTexCoord' then return function(_, ...) t.coords = { ... } end end
     if k == 'SetSize' then return function(_, w, h) t.w, t.h = w, h end end
     if k == 'SetAlpha' then return function(_, a) t.alpha = a end end
@@ -60,10 +61,15 @@ local function world(opts)
     f.SetScript = function(s, k, fn) s[k] = fn end; frames[#frames + 1] = f; return f end
   _G.InCombatLockdown = function() return combat end
   _G.hooksecurefunc = function(t, name, fn) hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end
-  _G.C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end, NewTicker = function(_, fn) W.tick = fn; return {} end }
+  _G.C_Timer = { After = function(d, fn) timers[#timers + 1] = { at = (W and W.clock or 0) + (d or 0), fn = fn } end, NewTicker = function(_, fn) W.tick = fn; return {} end }
   _G.GetMinimapShape = nil; _G.issecretvalue = nil; _G.OmaMap = nil; _G.OmaMapDB = nil
   _G.LeaPlusDB = opts.lea; _G.BetterBlizzFramesDB = opts.bbf
-  dofile('OmaMap.lua')
+  W.mail, W.t, W.clock = false, 100, 0
+  _G.HasNewMail = function() return W.mail end
+  _G.C_Texture = { GetAtlasInfo = function(n) if n == 'ui-hud-minimap-mail-icon' and not opts.noAtlas then return { width = 32 } end end }
+  _G.GetTime = function() return W.t end
+  _G.SlashCmdList = SlashCmdList
+  dofile('OmaMap.lua'); dofile('Mail.lua')
 end
 local function fire(e, arg) for _, f in ipairs(frames) do if f.ev[e] and f.OnEvent then f:OnEvent(e, arg) end end end
 local function ok(v, m) if not v then error(m or 'expected true', 2) end end
@@ -75,15 +81,15 @@ end
 local function faded(region) return OmaMap.fades[region] ~= nil end
 local S = 198 / 556
 
-tests['login: art placed to the mockup, square mask, game pieces faded by our animations only, mail icon kept'] = function()
+tests['login: art placed to the mockup, square mask, game pieces faded by our animations only'] = function()
   world(); fire('PLAYER_LOGIN')
   local p = OmaMap.base.pts[1]
   eq(p[1], 'TOPLEFT'); near(p[4], -70 * S, 'frame starts 70 art px left of the map'); near(p[5], 66 * S, 'and 66 above')
   near(OmaMap.base.w, 708 * S, 'width'); near(OmaMap.base.h, 708 * S, 'height')
   eq(OmaMap.masked, true, 'mask set')
   local n = 0; for _ in pairs(OmaMap.fades) do n = n + 1 end
-  eq(n, 8, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock and the 7 menu')
-  ok(faded(TimeManagerClockButton), 'game clock faded'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'mail icon kept')
+  eq(n, 9, 'ring, sun, coordinates, zone bar, tracking, calendar, game clock, the 7 menu, and the game envelope (ours is drawn clear of the frame)')
+  ok(faded(TimeManagerClockButton), 'game clock faded'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded by our animation')
   only({ ['Minimap:SetMaskTexture'] = true })
   eq(GetMinimapShape(), 'SQUARE', 'pins and buttons told the shape')
 end
@@ -99,7 +105,7 @@ tests['combat: the mask waits until the fight is over'] = function()
 end
 tests['the game resets its minimap: shape and fades come back, nothing else touched'] = function()
   world(); fire('PLAYER_LOGIN'); calls = {}; OmaMap.masked = false
-  hooks['Cluster.UpdateMinimapConfig'](); for _, t in ipairs(timers) do t() end
+  hooks['Cluster.UpdateMinimapConfig'](); for _, t in ipairs(timers) do t.fn() end
   eq(OmaMap.masked, true, 'mask again'); only({ ['Minimap:SetMaskTexture'] = true })
   hooks['Minimap.OnSizeChanged'](); hooks['Minimap.OnShow'](); only({ ['Minimap:SetMaskTexture'] = true })
 end
@@ -127,9 +133,9 @@ tests['name: the plaque fits the name; a short name gets a short plaque, the lon
   world(); fire('PLAYER_LOGIN')
   near(OmaMap.nameSize, OmaMap.snap(38 * S), 'design size, on whole pixels'); local p = OmaMap.onePixel(); near(OmaMap.nameSize / p, math.floor(OmaMap.nameSize / p + 0.5), 'a whole number of pixels'); eq(OmaMap.name.text, 'Ruins of Lordaeron')
   local function plaqueW() return OmaMap.pw end
-  local ruins = plaqueW(); ok(ruins > 120 and ruins < 568, 'between the limits: ' .. ruins)
+  local ruins = plaqueW(); ok(ruins >= 252 and ruins < 568, 'between the limits: ' .. ruins)
   W.zone = 'Brill'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
-  eq(OmaMap.name.text, 'Brill'); ok(plaqueW() < ruins - 100, 'Brill gets a much shorter plaque: ' .. plaqueW()); ok(plaqueW() >= 120, 'never under its floor')
+  eq(OmaMap.name.text, 'Brill'); near(plaqueW(), 248 + 4, 'Brill: flush with the housing (a name narrower than the clock)'); eq(OmaMap.steps[1].alpha, 0, 'no steps when flush'); ok(plaqueW() <= ruins, 'never wider than a longer name')
   W.zone = 'Venture Co. Operations Center'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
   ok(OmaMap.name:GetStringWidth() <= (568 - 40 + 6) * S + 0.01, 'fits its plaque'); ok(OmaMap.nameSize >= 38 * S * 0.77, 'never below ~80 %'); ok(plaqueW() <= 568, 'never wider than the rail allows')
   _G.TEST_WIDE = true; W.zone = 'Shrine of the Dormant Flame'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end; _G.TEST_WIDE = nil
@@ -174,6 +180,22 @@ tests['name: shaded in five bands, bright to dark, each clipping the same text; 
     prevBottom = br[5]
   end
 end
+tests['one unit: the step pieces ride the housing corners, and the base widens with the clock'] = function()
+  world(); W.now = { hour = 9, min = 59 }; W.zone = 'Brill'; fire('PLAYER_LOGIN')
+  local l = OmaMap.steps[1].pts[1]; near(l[4], (278 - 248 / 2 - 26) * S, 'left piece at the 3-card corner')
+  near(OmaMap.pw, 252, 'base flush with the 3-card housing for Brill')
+  W.now = { hour = 10, min = 0 }; W.tick(); for _ = 1, 12 do OmaMap.face.OnUpdate(OmaMap.face, 0.05) end
+  l = OmaMap.steps[1].pts[1]; near(l[4], (278 - 304 / 2 - 26) * S, 'left piece moved out with 4 cards')
+  local r = OmaMap.steps[2].pts[1]; near(r[4], (278 + 304 / 2 - 18) * S, 'right piece too')
+  near(OmaMap.pw, 304 + 4, 'base widened with the clock')
+end
+tests['0.7.1: the base hugs the name; the steps show as far as it reaches past the housing'] = function()
+  world(); W.now = { hour = 5, min = 30 }; W.zone = 'Tirisfal Glades'; fire('PLAYER_LOGIN')
+  local w = OmaMap.pw; ok(w > 252 and w < 316, 'Tirisfal Glades between flush and a full step: ' .. w)
+  local a = OmaMap.steps[1].alpha; ok(a > 0 and a < 1, 'steps part way: ' .. tostring(a))
+  W.zone = 'Ruins of Lordaeron'; fire('ZONE_CHANGED'); for _ = 1, 60 do OmaMap.face.OnUpdate(OmaMap.face, 1 / 30) end
+  eq(OmaMap.steps[1].alpha, 1, 'a long name: full steps')
+end
 tests['stray add-on buttons: hidden and logged once; game buttons and others untouched'] = function()
   world()
   local details = own({ name = 'LibDBIcon10_Details', shown = true })
@@ -217,12 +239,139 @@ tests['buff tooltip: the new-buff tooltip goes under the clock, right edges leve
   local hooked; _G.hooksecurefunc = function(t, name, fn) if t == tip then hooked = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
   dofile('OmaMap.lua'); fire('PLAYER_LOGIN'); ok(hooked, 'hooked SetOwner')
   hooked(tip); local p = tip.pts[#tip.pts]
-  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(733 + 24) * S, 'under the apron')
+  eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(743 + 24) * S, 'under the apron')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['pointing at an aura: its tooltip goes in the same column, under the pop-up when that is up'] = function()
+  world(); local pop, gt = own(), own(); _G.BuffFrameTooltip = pop; _G.GameTooltip = gt
+  local bf = own(); _G.BuffFrame = bf; local icon = own(); icon.GetParent = function() return bf end
+  local hk = {}; _G.hooksecurefunc = function(t, name, fn) if t == pop or t == gt then hk[t] = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN')
+  hk[gt](gt, icon); local p = gt.pts[#gt.pts]; eq(p[1], 'TOPRIGHT'); eq(p[2], Minimap); near(p[4], 602 * S, 'wood right edge')
+  pop.shown = true; hk[gt](gt, icon); p = gt.pts[#gt.pts]; eq(p[2], pop, 'under the pop-up'); eq(p[3], 'BOTTOMRIGHT')
+  local before = #gt.pts; hk[gt](gt, own()); eq(#gt.pts, before, 'other tooltips are not touched')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['aura tooltips: green edge for a buff, amber for a debuff; other tooltips get none'] = function()
+  world(); local pop, gt = own(), own(); _G.BuffFrameTooltip = pop; _G.GameTooltip = gt
+  local bf, df = own(), own(); _G.BuffFrame, _G.DebuffFrame = bf, df
+  local bi, di = own(), own(); bi.GetParent = function() return bf end; di.GetParent = function() return df end
+  local hk = {}; _G.hooksecurefunc = function(t, name, fn) if t == pop or t == gt then hk[t] = fn else hooks[(t == MinimapCluster and 'Cluster.' or '') .. name] = fn end end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN')
+  hk[pop](pop, di); local e = OmaMap.edgeOf and OmaMap.edgeOf(pop)
+  hk[gt](gt, bi)
+  local function col(t) local x = OmaMap.edges and OmaMap.edges[t]; return x end
+  ok(col(pop) and col(pop).shown, 'pop-up edged'); ok(col(gt) and col(gt).shown, 'hover edged')
+  hk[gt](gt, own()); eq(col(gt).shown, false, 'a tooltip for anything else: no edge')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
 tests['the apron bottom is published for the meters (at or above ~300 from the top at 1080p)'] = function()
   world(); fire('PLAYER_LOGIN')
-  near(OmaMap.bottom, 47 + (655 + 10 + 68) * S, 'map top 47 + apron')
+  near(OmaMap.bottom, 47 + 743 * S, 'map top 47 + apron')
+end
+tests['/omamap debuffs: the debuff column starts under the buffs in the active layout, saved for a reload'] = function()
+  world(); fire('PLAYER_LOGIN')
+  local deb = { system = 6, systemIndex = 2, isInDefaultPosition = true, anchorInfo = { point = 'TOPRIGHT', offsetX = -250, offsetY = -10 } }
+  local buf = { system = 6, systemIndex = 1, anchorInfo = { offsetX = -288, offsetY = -10 } }
+  local other = { layoutName = 'Modern', systems = { { system = 6, systemIndex = 2, anchorInfo = { offsetY = -10 } } } }
+  local L = { layouts = { other, { layoutName = 'Couch', systems = { buf, deb } } } }
+  local saved
+  _G.C_EditMode = { GetLayouts = function() return L end, SaveLayouts = function(x) saved = x end }
+  _G.EditModeManagerFrame = { GetActiveLayoutInfo = function() return { layoutName = 'Couch' } end }
+  _G.InCombatLockdown = function() return false end
+  SlashCmdList.OMAMAP('debuffs')
+  eq(deb.anchorInfo.offsetY, -46); eq(deb.isInDefaultPosition, false); eq(deb.anchorInfo.offsetX, -250, 'same column')
+  eq(buf.anchorInfo.offsetY, -10, 'buffs keep their height'); eq(buf.anchorInfo.offsetX, -312, 'buffs 34 px left for the debuff timers'); eq(other.systems[1].anchorInfo.offsetY, -10, 'other layouts untouched'); ok(saved == L, 'saved')
+  _G.InCombatLockdown = function() return true end; saved = nil; SlashCmdList.OMAMAP('debuffs'); eq(saved, nil, 'never in a fight')
+  _G.InCombatLockdown = function() return false end
+end
+
+-- ---- the mail bat
+local function advance(sec)                         -- move the clock on, running C_Timer.After callbacks in time order
+  local stop = (W.clock or 0) + sec
+  while true do
+    table.sort(timers, function(a, b) return a.at < b.at end)
+    local t = timers[1]
+    if not t or t.at > stop then break end
+    table.remove(timers, 1); W.clock = t.at; t.fn()
+  end
+  W.clock = stop
+end
+local B
+local function login(mail, style, opts)
+  world(opts); W.mail = mail; _G.OmaMapDB = { mailStyle = style or 'bat' }
+  fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); B = OmaMap.bat
+end
+local function played(g) return g and g.playing == true end
+tests['mail bat: no mail at login, nothing shows; the envelope stays faded'] = function()
+  login(false, 'bat')
+  eq(B.shown, false); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope faded')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail bat: mail already waiting at login rests there, no climb'] = function()
+  login(true)
+  eq(B.shown, true, 'showing'); ok(not played(B.anims.rise), 'no climb at login'); eq(B.lights[2].alpha, 0.8, 'seal lit, still')
+  W.t = 103; fire('UPDATE_PENDING_MAIL'); ok(not played(B.anims.rise), 'a late report at login still no climb')
+end
+tests['mail bat: new mail mid-session climbs once, lands, then the letter swings and the light comes on'] = function()
+  login(false); W.t = 200; W.mail = true; fire('UPDATE_PENDING_MAIL')
+  eq(B.shown, true); ok(played(B.anims.rise), 'climbs'); eq(B.front.shown, false, 'claws and letter wait for the landing')
+  advance(0.3); eq(B.pose, 'land', 'wings open as it lands')
+  advance(0.3); eq(B.pose, 'rest', 'wings fold'); eq(B.front.shown, true, 'claws and letter in front'); ok(played(B.anims.swing), 'letter swings'); ok(played(B.anims.glint), 'one glint')
+  B.anims.rise.playing = false
+  fire('UPDATE_PENDING_MAIL'); fire('PLAYER_ENTERING_WORLD'); fire('UPDATE_PENDING_MAIL')
+  ok(not played(B.anims.rise), 'never replays at loading screens while mail waits')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail bat: reading the mail drops it away; new mail later climbs again'] = function()
+  login(false); W.t = 200; W.mail = true; fire('UPDATE_PENDING_MAIL'); advance(2)
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); ok(played(B.anims.drop), 'drops'); eq(B.lights[1].alpha, 0, 'light off')
+  B.anims.drop.OnFinished(); eq(B.shown, false); eq(B.clip.shown, false)
+  B.anims.rise.playing = false; W.mail = true; fire('UPDATE_PENDING_MAIL'); ok(played(B.anims.rise), 'climbs again')
+end
+tests['mail bat: idle moves are rare and stop when it leaves'] = function()
+  login(false); W.t = 200; W.mail = true; fire('UPDATE_PENDING_MAIL'); advance(2)
+  B.anims.shake.playing = false; advance(50); ok(not played(B.anims.shake), 'no jostle in the first minute')
+  advance(80); ok(played(B.anims.shake), 'a jostle within two minutes')
+  local idle = OmaMap.bat.IDLE
+  ok(idle.blink[1] >= 45 and idle.jostle[1] >= 60 and idle.tilt[1] >= 180 and idle.ear[1] >= 180, 'blink 45 s+, jostle 1 min+, tilt and ear minutes apart')
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); B.anims.drop.OnFinished(); B.anims.shake.playing = false
+  advance(600); ok(not played(B.anims.shake), 'no idle moves once gone')
+end
+tests['mail sign: bat off brings the lifted envelope; mail game gives the game its own back; bat test climbs'] = function()
+  login(true)
+  SlashCmdList.OMAMAP('bat off'); eq(OmaMapDB.mailStyle, 'envelope'); ok(played(B.anims.drop), 'bat drops away')
+  eq(B.env.shown, true, 'our envelope shows'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'game envelope still faded')
+  SlashCmdList.OMAMAP('mail game'); eq(B.env.shown, false, 'ours gone'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'game envelope back')
+  B.anims.rise.playing = false; SlashCmdList.OMAMAP('bat test'); advance(0.4); ok(not played(B.anims.rise), 'test refuses while the bat is parked')
+  SlashCmdList.OMAMAP('bat on'); ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'faded again'); B.anims.rise.playing = false
+  SlashCmdList.OMAMAP('bat test'); advance(0.4); ok(played(B.anims.rise), 'test climbs')
+  SlashCmdList.OMAMAP('sweep')                       -- the other commands still work
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail sign default: the game envelope, 3 px clear of the frame, appears with mail and goes when read'] = function()
+  world(); W.mail = false; _G.OmaMapDB = nil; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD'); B = OmaMap.bat
+  eq(B.style(), 'envelope', 'default'); eq(B.env.shown, false, 'no mail, nothing')
+  W.mail = true; fire('UPDATE_PENDING_MAIL'); eq(B.env.shown, true, 'mail: the envelope'); eq(B.shown, false, 'no bat')
+  ok(faded(MinimapCluster.IndicatorFrame.MailFrame), 'the game one faded by our animation')
+  local p = B.env.pts[1]; near(p[5], (88.3 + 6.0) * S, 'lifted 6 art units (3 px) above where the game puts it')
+  W.mail = false; fire('UPDATE_PENDING_MAIL'); eq(B.env.shown, false, 'read: gone')
+  only({ ['Minimap:SetMaskTexture'] = true })
+end
+tests['mail sign: if the atlas is missing on this client, the game keeps its own envelope'] = function()
+  world({ noAtlas = true }); W.mail = true; _G.OmaMapDB = nil; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD')
+  eq(OmaMap.bat.style(), 'game'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'game envelope untouched')
+end
+tests['mail bat: stands down with OmaMap'] = function()
+  world({ lea = { MinimapModder = 'On' } }); W.mail = true; fire('PLAYER_LOGIN'); fire('PLAYER_ENTERING_WORLD')
+  eq(OmaMap.bat.shown, false, 'nothing shown'); ok(not faded(MinimapCluster.IndicatorFrame.MailFrame), 'envelope left alone')
+end
+tests['mail bat: sits between the corner and the N, its ledge on the rail, never over the map'] = function()
+  login(true)
+  local L = OmaMap.bat.layout
+  ok(L.x0 > 30 and L.x0 + L.cw < 300, 'inside the top rail, clear of the corners: ' .. L.x0)
+  local clipPts = OmaMap.bat.clip.pts
+  near(clipPts[2][5], 40 * S, 'the body is clipped at the ledge, above the map (art y -40)')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0

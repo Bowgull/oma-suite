@@ -192,14 +192,14 @@ tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
   local a = W.slots[slotOf(1, 'none', L)]
   ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the bare D-pad left (v4)')
-  eq(OmaPadCharDB.layoutV, 5, 'paladin layout v5')
+  eq(OmaPadCharDB.layoutV, 6, 'paladin layout v6')
 end
 
 tests['paladin v3: Mastercraft and Polestar on/off on set 1 LT+RT left and right'] = function()
   load('PALADIN', 'Pally', {}, nil)
   learn({ 'Holy Light', 'Find Minerals', 'Blacksmithing' }); pad()
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
-  eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', R), 'Polestar')
+  eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', D), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
   ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
@@ -343,7 +343,7 @@ tests['layouts: the auction house closing hands back to a vendor window still op
   local w = layoutWorld()
   w.merchant.shown = false
   w.fire('AUCTION_HOUSE_SHOW')
-  ok(w.ah.scale == 1.05 and w.bags.scale == 0.79, 'auction house layout')
+  ok(w.ah.scale == 1.05 and w.bags.scale == 0.70, 'auction house layout (bags 70%, 2026-11-28)')
   w.merchant.shown = true                       -- the auctioneer's own window is still up
   w.fire('AUCTION_HOUSE_CLOSED')
   ok(w.ah.scale == 1 and w.ah.pts[1][1] == 'CENTER', 'auction house put back')
@@ -412,7 +412,7 @@ local function ahTips(header)
   w.merchant.shown = false
   w.fire('AUCTION_HOUSE_SHOW')
   w.bags.t, w.bags.h = 740, 200   -- short bags: room for the stack under them
-  local c1 = win('ShoppingTooltip1', 600, 600, 250, 100); local c2 = win('ShoppingTooltip2', 600, 480, 250, 100)
+  local c1 = win('ShoppingTooltip1', 600, 600, 250, 80); local c2 = win('ShoppingTooltip2', 600, 480, 250, 80)   -- fits at full size
   if header then c1.CompareHeader = header end
   return w, c1, c2
 end
@@ -432,7 +432,7 @@ tests['auction house: the Equipped boxes go on top under the bags, right-aligned
   ok(c2.pts[1][1] == 'TOPLEFT' and c2.pts[1][3] == 'BOTTOMLEFT', 'second box under the first, left-aligned')
   local m = w.tip.pts[1]
   ok(m[1] == 'TOPLEFT' and m[3] == 'BOTTOMLEFT', 'item tooltip under the last compare box')
-  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 12 / PXT / 0.9)) < 0.01, 'left-aligned, 12 px under it')
+  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 6 / PXT / 0.9)) < 0.01, 'left-aligned, 6 px under it')
 end
 tests['auction house: no compare box, the item tooltip sits under the bags, right-aligned'] = function()
   local w, c1, c2 = ahTips(); c1.shown = false; c2.shown = false
@@ -453,26 +453,57 @@ tests['auction house: a two-hander shows one Equipped box (the first sums both h
   local m = w.tip.pts[1]
   ok(m[3] == 'BOTTOMLEFT' and math.abs(m[4] - c1.l) < 0.01, 'item tooltip straight under the first box')
 end
+tests['auction house: a stack a little too tall shrinks just enough to end above the XP bar, never below 90%'] = function()
+  local w, c1, c2 = ahTips(); c1.h, c2.h = 100, 100   -- 2026-11-28: his Mining Pick + Farmer's Shovel case
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags')
+  local s = w.tip.scale; ok(s < 0.9 and s >= 0.81, 'shrunk, within the floor: ' .. tostring(s))
+  local _, btm = bagEdge(w)
+  local e = UIParent:GetEffectiveScale() * PXT
+  local total = (c1.h + c2.h + w.tip.h) * s * e + 2 * (28 + 6)
+  ok(math.abs(btm + 34 + total - 1048) < 1, 'ends at the XP bar line: ' .. tostring(btm + 34 + total))
+end
+tests['auction house: a stack far too tall keeps its size and goes left of the bags'] = function()
+  local w, c1, c2 = ahTips(); c1.h, c2.h = 200, 200
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()   -- two readings (the AH redraws ~5 times a second)
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'left of the bags'); ok(w.tip.scale == 0.9, 'full size: ' .. tostring(w.tip.scale))
+end
+tests['auction house: a compare box shown for one instant does not send the stack left (Joshua 2026-11-28: "some work and some do not")'] = function()
+  local w, c1, c2 = ahTips(); hidden = false
+  c2.h = 400                                   -- the second box flashes up for one redraw, far too tall
+  OmaPadPutTipsForTest()
+  c2.shown = false                             -- then it's gone: the real stack fits
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags: ' .. tostring(c1.pts[1][1]))
+end
+tests['auction house: sent left by two bad readings, it comes back under the bags after three that fit'] = function()
+  local w, c1, c2 = ahTips(); c2.h = 400
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'two readings that don\'t fit: left of the bags')
+  c2.shown = false
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'three that fit: back under the bags')
+end
 tests['auction house: tall bags, no room under them: the stack goes left of the bags, tops level'] = function()
   local w, c1 = ahTips()
   w.bags.t, w.bags.h = 740, 640   -- the bag window reaches near the bottom of the screen
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
   local e = PXT
   local p = c1.pts[1]
   ok(p[1] == 'TOPRIGHT', 'right edge anchored: grows left')
-  ok(math.abs(p[4] - (900 * 0.79 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
+  ok(math.abs(p[4] - (900 * 0.70 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
 end
-tests['auction house: the spot settles one way per tooltip and never flips back (the AH re-shows it ~5 times a second)'] = function()
+tests['auction house: the spot holds against single readings (the AH re-shows it ~5 times a second)'] = function()
   local w, c1 = ahTips()
   local link = 'item:1'; w.tip.GetItem = function() return 'Thing', link end
   OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPLEFT', 'short: under the bags')
   w.tip.h = 900                                   -- the lines fill in: no room under the bags
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPRIGHT', 'tall: left of the bags')
   w.tip.h = 120                                   -- a refresh measures it short again
   OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: stays left of the bags, no flip back')
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: one short reading does not flip it back')
   link = 'item:2'                                 -- another item gets its own spot
   OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPLEFT', 'next item: decided afresh')
@@ -631,6 +662,13 @@ tests['scenic: the spyglass fades everything but the minimap, and back'] = funct
   w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
   pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
 end
+tests['scenic: OmaChat\'s strip never fades (the phone reads chat from it)'] = function()
+  local w = scenicWorld()
+  local st = { ign = false }; function st:SetIgnoreParentAlpha(v) self.ign = v end; _G.OmashuStrip = st
+  pad('scenic'); eq(st.ign, true, 'strip ignores the fade from the first frame'); w.tick(0.7); eq(st.ign, true, 'still, fully faded')
+  pad('scenic'); w.tick(0.25); eq(st.ign, false, 'back to normal after')
+  _G.OmashuStrip = nil
+end
 tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) fades with it and comes back as it was'] = function()
   local w = scenicWorld()
   local bg = { a = 1, ign = true }; function bg:IsIgnoringParentAlpha() return self.ign end
@@ -658,11 +696,12 @@ tests['scenic: will not start in a fight; the Scenic macro is made'] = function(
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
 end
-tests['paladin v5: Scenic lands on LT+RT down; his own button there stays'] = function()
+tests['paladin v6: Scenic on LT+RT right, Polestar on down; his own button there stays'] = function()
   local w = load('PALADIN', 'Bunji', {}, nil); pad('')
-  local a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed')
-  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', D)] = { 'item', 4242 }; pad('')
-  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[2] == 4242, 'his button kept')
+  local a = W.slots[slotOf(1, 'LTRT', R)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on right')
+  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on down')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', R)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(1, 'LTRT', R)]; ok(a and a[2] == 4242, 'his button kept')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
