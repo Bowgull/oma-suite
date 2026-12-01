@@ -322,6 +322,50 @@ g:SetScript("OnUpdate", function()
   if #queue > 0 and now - trickleAt >= 0.5 then trickleAt = now; push(stamp() .. table.remove(queue, 1)) end
 end)
 
+-- ---------- Bags, for the phone's Bags page (OmaHome, 2026-12-01) ----------
+-- The bags ride the strip like the guild list:   {omashu-bags} <list> <i>/<n> <bag>.<slot>.<itemId>.<count>,...
+-- Only filled slots, at most 8 per line, one line every 0.6 s so chat is never pushed off the strip. Aang swaps a
+-- snapshot in only once it has all n lines of one <list>; "<list> 0/0" = empty bags. Sent about 1 s after the bags
+-- change and again every 120 s. Read only: the phone uses an item by asking for "/use <bag> <slot>", one per tap.
+local BTAG, bq, bSig, bNo, bAt, bDue, bFull = "{omashu-bags} ", {}, nil, 0, 0, nil, 0
+local function slotInfo(bag, slot)
+  if C_Container and C_Container.GetContainerItemInfo then
+    local i = C_Container.GetContainerItemInfo(bag, slot)
+    if i then return i.itemID, i.stackCount end
+  elseif GetContainerItemInfo then
+    local _, count, _, _, _, _, _, _, _, id = GetContainerItemInfo(bag, slot)
+    return id, count
+  end
+end
+local function numSlots(bag)
+  if C_Container and C_Container.GetContainerNumSlots then return C_Container.GetContainerNumSlots(bag) or 0 end
+  return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
+end
+local function sendBags()
+  local items = {}
+  for bag = 0, 4 do
+    for slot = 1, math.min(numSlots(bag), 36) do
+      local id, count = slotInfo(bag, slot)
+      if id and id > 0 then items[#items + 1] = bag .. "." .. slot .. "." .. id .. "." .. math.max(1, math.min(tonumber(count) or 1, 9999)) end
+    end
+  end
+  local sig = table.concat(items, ",")
+  if sig == bSig then return end
+  bSig = sig; bNo = (bNo % 9999) + 1; bq = {}
+  local n = math.ceil(#items / 8)
+  if n == 0 then bq[1] = BTAG .. bNo .. " 0/0" end
+  for i = 1, n do bq[#bq + 1] = BTAG .. bNo .. " " .. i .. "/" .. n .. " " .. table.concat(items, ",", (i - 1) * 8 + 1, math.min(i * 8, #items)) end
+end
+local bf = CreateFrame("Frame")
+bf:RegisterEvent("PLAYER_ENTERING_WORLD"); bf:RegisterEvent("BAG_UPDATE"); bf:RegisterEvent("BAG_UPDATE_DELAYED")
+bf:SetScript("OnEvent", function(_, e) if e == "PLAYER_ENTERING_WORLD" then bSig = nil end; bDue = GetTime() + 1 end)
+bf:SetScript("OnUpdate", function()
+  local now = GetTime()
+  if now - bFull > 120 and #bq == 0 then bFull = now; bSig = nil; bDue = now end
+  if bDue and now >= bDue then bDue = nil; pcall(sendBags) end
+  if #bq > 0 and now - bAt >= 0.6 then bAt = now; push(stamp() .. table.remove(bq, 1)) end
+end)
+
 
 -- ---------- Lua errors and test output for Claude, as plain text (2026-11-28) ----------
 -- Typing /run into chat tainted the game's UI that day (the controller stopped until /reload), so Claude reads errors
