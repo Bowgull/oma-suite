@@ -156,8 +156,9 @@ local function typingFlag()
   if not f or f == ourBox then return 0 end
   -- A protected box (the game's own secure UI) can hold the keyboard. Asking it anything else from add-on code is
   -- forbidden and errors every frame (232 BugSack errors on 2026-12-01, and the strip stopped drawing, so the phone
-  -- could not type). IsForbidden is the one question that is always allowed; such a box is not ours to type into.
-  if f.IsForbidden and f:IsForbidden() then return 0 end
+  -- could not type). IsForbidden is the one question that is always allowed. Only text boxes ever hold the keyboard, and
+  -- the phone's letters arrive as real key presses, so a protected box (the trade window's gold box) still says "type".
+  if f.IsForbidden and f:IsForbidden() then return 16 end
   local ok, isBox = pcall(f.IsObjectType, f, "EditBox")
   if not ok or not isBox or not f:IsVisible() then return 0 end
   if ChatEdit_GetActiveWindow and f == ChatEdit_GetActiveWindow() then return 0 end
