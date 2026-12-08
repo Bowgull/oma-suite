@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 14 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 15 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -186,6 +186,8 @@ LAYOUTS.WARLOCK = {
 -- Righteousness drops to down (the Unsealed Wrath swap at 40). The same for Holy Light (LT X -> LT Y at 20).
 -- Racials are listed for both paladin races, so the button is right whichever one he plays.
 LAYOUTS.PALADIN = {
+  -- v15 (same day, Joshua: "It is nice to use Seal of the Crusader when it comes to PvP... I just don't think I'd ever go
+  -- to set 2"): Crusader on RT + right until Holy Shock arrives, then it moves to set 2 by itself.
   -- v14 (Joshua 2026-12-08, level 24 Undead Shockadin, Whiter's leveling build; world PvP while questing). One place,
   -- one job: RT = fight, LT = heal (and recover between pulls: "I've really just been healing myself and then drinking"),
   -- LT+RT face = "oh no", LT+RT D-pad = between fights, bare D-pad = blessings and the view ("Giving people either
@@ -198,7 +200,7 @@ LAYOUTS.PALADIN = {
   { 1, 'RT', B, 'spell', 'Holy Strike' },
   -- RT + D-pad: the rest of the fight
   { 1, 'RT', U, 'spell', 'Exorcism' },                                     -- undead and demons, a 30 yd pull
-  { 1, 'RT', R, 'spell', 'Holy Shock' },                                   -- talent at 43-47 (Whiter's build); empty until then
+  { 1, 'RT', R, 'spell', { 'Holy Shock', 'Seal of the Crusader' } },      -- v15: Crusader until Holy Shock (43-47) takes the spot
   { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 2+ mobs
   { 1, 'RT', D, 'spell', 'Seal of Justice' },                              -- world PvP: stops runners
   -- LT + face: heal
@@ -232,7 +234,7 @@ LAYOUTS.PALADIN = {
   { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
   { 2, 'LT', A, 'item', 6948 },                                            -- Hearthstone
-  { 2, 'LT', X, 'spell', 'Seal of the Crusader' },                         -- bosses and elites: Judge Crusader, then swap to Command
+  { 2, 'LT', X, 'spell', 'Seal of the Crusader' },                         -- fills only once Holy Shock has RT + right (rule 5: no doubles)
   { 2, 'LT', B, 'macro', 'Mastercraft' },                                  -- professions window
   { 2, 'LT', L, 'spell', 'Turn Undead' },                                  -- 24
   { 2, 'RT', X, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health

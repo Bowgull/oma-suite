@@ -174,8 +174,8 @@ tests['paladin: level 6 fills the pull, the seal and Holy Light once'] = functio
   pad()
   -- v8 (2026-12-08): RT fight, LT heal, LT+RT survive, bare D-pad blessings; Crusader on LT+RT right (bosses)
   eq(spellOn(1, 'RT', X), 'Judgement'); eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
-  eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), nil, 'no second Righteousness yet')
-  eq(spellOn(2, 'LT', X), 'Seal of the Crusader', 'Crusader on set 2 (bosses only)')
+  eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), 'Seal of the Crusader', 'Crusader beside the fight until Holy Shock')
+  eq(spellOn(1, 'RT', R), 'Seal of the Crusader', 'Crusader on RT right until Holy Shock'); eq(spellOn(2, 'LT', X), nil, 'not doubled on set 2')
   eq(spellOn(1, 'LT', X), 'Holy Light'); eq(spellOn(1, 'LT', Y), nil, 'no second Holy Light yet')
   eq(spellOn(1, 'LTRT', A), 'Divine Protection')
   eq(spellOn(1, 'LTRT', X), 'Will to Survive', 'racial on the survive trigger')
@@ -191,7 +191,7 @@ tests['paladin v14: First Aid, Cooking, Fishing on set 2 LT+RT; no bandage butto
   learn({ 'First Aid', 'Cooking', 'Fishing', 'Holy Light' }); pad()
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
   for s = 181, 264 do local a = W.slots[s]; ok(not (a and a[1] == 'item' and (a[2] == 6450 or a[2] == 3530)), 'no bandage button (Joshua heals and drinks)') end
-  eq(OmaPadCharDB.layoutV, 14, 'paladin layout v14')
+  eq(OmaPadCharDB.layoutV, 15, 'paladin layout v15')
 end
 
 tests['paladin v14: Mastercraft on set 2 LT B, Polestar on/off on set 1 LT+RT right'] = function()
@@ -245,6 +245,9 @@ tests['paladin: level 20 upgrades in place and the old spell drops to its second
   learn({ 'Seal of Command', 'Flash of Light', 'Retribution Aura', 'Consecration', 'Exorcism', 'Blessing of Kings' })
   pad()
   eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), nil, 'no second seal (Shockadin)')
+  learn({ 'Seal of the Crusader' }); pad(); eq(spellOn(1, 'RT', R), 'Seal of the Crusader')
+  learn({ 'Holy Shock' }); pad()
+  eq(spellOn(1, 'RT', R), 'Holy Shock', 'Holy Shock takes the spot'); eq(spellOn(2, 'LT', X), 'Seal of the Crusader', 'Crusader moves to set 2')
   eq(spellOn(1, 'LT', X), 'Flash of Light'); eq(spellOn(1, 'LT', Y), 'Holy Light')
   eq(spellOn(1, 'none', D), nil, 'still no aura button')
   eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', U), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Kings on its own button')
