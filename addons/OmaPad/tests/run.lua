@@ -192,14 +192,14 @@ tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
   local a = W.slots[slotOf(1, 'LT', R)]
   ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the heal trigger, D-pad right (v8)')
-  eq(OmaPadCharDB.layoutV, 9, 'paladin layout v9')
+  eq(OmaPadCharDB.layoutV, 10, 'paladin layout v10')
 end
 
-tests['paladin v8: Mastercraft and Polestar on/off on set 2 LT B and X'] = function()
+tests['paladin v10: Mastercraft on set 2 LT B, Polestar on/off on set 1 LT left'] = function()
   load('PALADIN', 'Pally', {}, nil)
   learn({ 'Holy Light', 'Find Minerals', 'Blacksmithing' }); pad()
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
-  eq(macroOn(2, 'LT', B), 'Mastercraft'); eq(macroOn(2, 'LT', X), 'Polestar')
+  eq(macroOn(2, 'LT', B), 'Mastercraft'); eq(macroOn(1, 'LT', L), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
   ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
@@ -245,7 +245,7 @@ tests['paladin: level 20 upgrades in place and the old spell drops to its second
   pad()
   learn({ 'Seal of Command', 'Flash of Light', 'Retribution Aura', 'Consecration', 'Exorcism', 'Blessing of Kings' })
   pad()
-  eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), 'Seal of Righteousness', 'swap seal')
+  eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), nil, 'no second seal (Shockadin)')
   eq(spellOn(1, 'LT', X), 'Flash of Light'); eq(spellOn(1, 'LT', Y), 'Holy Light')
   eq(spellOn(1, 'none', D), nil, 'still no aura button')
   eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', U), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Kings on its own button')
@@ -599,9 +599,9 @@ end
 tests['landing: new spell vs rank upgrade; a spell only moving buttons does not play'] = function()
   local w = clockWorld(); lvl6(w)
   W.rank['Holy Light'] = 5001; RANKS[5001] = 'Holy Light'      -- Holy Light rank 2
-  learn({ 'Seal of Command' }); pad(); w.run()                 -- Command takes RT Y; Righteousness moves to RT R
+  learn({ 'Seal of Command' }); pad(); w.run()                 -- Command takes RT Y; Righteousness comes off (no second seal)
   local cmd, hl = slotOf(1, 'RT', Y), slotOf(1, 'LT', X)
-  eq(spellOn(1, 'RT', R), 'Seal of Righteousness')
+  eq(spellOn(1, 'RT', R), nil)
   eq(w.log(), 'start layer:11 new:' .. cmd .. ' layer:12 up:' .. hl .. ' end')
   eq(#w.sounds, 1, 'chime for the new spell only')
   w.fire('LEARNED_SPELL_IN_TAB', spellId('Judgement')); pad(); w.run()   -- the game says a known spell got a rank
@@ -711,12 +711,12 @@ tests['scenic: will not start in a fight; the Scenic macro is made'] = function(
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
 end
-tests['paladin v8: Polestar on set 2 LT X, Scenic on Y; his own button there stays'] = function()
+tests['paladin v10: Polestar on set 1 LT left, Scenic on LT down; his own button there stays'] = function()
   local w = load('PALADIN', 'Bunji', {}, nil); pad('')
-  local a = W.slots[slotOf(2, 'LT', Y)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on Y')
-  a = W.slots[slotOf(2, 'LT', X)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on X')
-  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(2, 'LT', Y)] = { 'item', 4242 }; pad('')
-  a = W.slots[slotOf(2, 'LT', Y)]; ok(a and a[2] == 4242, 'his button kept')
+  local a = W.slots[slotOf(1, 'LT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on LT down')
+  a = W.slots[slotOf(1, 'LT', L)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on LT left')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LT', D)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(1, 'LT', D)]; ok(a and a[2] == 4242, 'his button kept')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0

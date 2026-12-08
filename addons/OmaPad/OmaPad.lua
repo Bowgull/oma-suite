@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 9 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 10 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -148,6 +148,8 @@ LAYOUTS.WARLOCK = {
 -- Righteousness drops to down (the Unsealed Wrath swap at 40). The same for Holy Light (LT X -> LT Y at 20).
 -- Racials are listed for both paladin races, so the button is right whichever one he plays.
 LAYOUTS.PALADIN = {
+  -- v10 (same day): Joshua plays Whiter's Shockadin leveling build (31 Holy / 20 Ret, Mobalytics): no Unsealed Wrath,
+  -- so no second seal; Holy Shock's spot waits on RT + D-pad right.
   -- v9 (same day): no aura button.
   -- v8 (Joshua 2026-12-08, level 24 Undead Ret, world PvP while questing): one trigger, one job. RT = fight, LT = heal,
   -- LT+RT = survive, bare D-pad = blessings on the run ("Giving people either Kings, Wisdom or Might is really
@@ -160,7 +162,7 @@ LAYOUTS.PALADIN = {
   { 1, 'RT', B, 'spell', 'Holy Strike' },
   -- RT + D-pad: the rest of the fight
   { 1, 'RT', U, 'spell', 'Exorcism' },                                     -- undead and demons, a 30 yd pull
-  { 1, 'RT', R, 'spell', 'Seal of Righteousness' },                        -- the second seal (Unsealed Wrath's swap at 40)
+  { 1, 'RT', R, 'spell', 'Holy Shock' },                                   -- v10: Shockadin build (Whiter's), talent at 43-47; empty until then
   { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 3+ mobs
   { 1, 'RT', D, 'spell', 'Seal of Justice' },                              -- world PvP: stops runners
   -- LT + face: heal
@@ -171,6 +173,10 @@ LAYOUTS.PALADIN = {
   -- LT + D-pad: heals from the bags
   { 1, 'LT', U, 'item', POTIONS },                                         -- best healing potion in the bags
   { 1, 'LT', R, 'item', BANDAGES },                                        -- best bandage in the bags
+  -- LT + D-pad left/down: the two toggles he uses all the time (v10: back on set 1, "you also just took away my scenic
+  -- mode and my Polestar off and on. That's not great.")
+  { 1, 'LT', L, 'macro', 'Polestar' },                                     -- guide on/off
+  { 1, 'LT', D, 'macro', 'Scenic' },                                       -- scenic mode, sheet 33
   -- LT + RT: survive
   { 1, 'LTRT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },     -- Shield from 34
   { 1, 'LTRT', X, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },-- racial: breaks fear, charm, sleep
@@ -189,8 +195,6 @@ LAYOUTS.PALADIN = {
   { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
   { 2, 'LT', A, 'item', 6948 },                                            -- Hearthstone
-  { 2, 'LT', X, 'macro', 'Polestar' },                                     -- guide on/off
-  { 2, 'LT', Y, 'macro', 'Scenic' },                                       -- scenic mode, sheet 33
   { 2, 'LT', B, 'macro', 'Mastercraft' },                                  -- professions window
   { 2, 'LT', U, 'food', FOODS },                                           -- +5% kill XP (Well Fed)
   { 2, 'LT', R, 'drink', WATERS },
@@ -1003,9 +1007,9 @@ local SIMS = {
       { 20, { 'Blessing of Wisdom', 'Retribution Aura', 'Blessing of Freedom', 'Consecration', 'Exorcism', 'Flash of Light',
               'Blessing of Kings', 'Seal of Command' } },
       { 34, { 'Repentance', 'Divine Shield', 'Turn Undead', 'Divine Intervention', 'Concentration Aura' } },
-      { 44, { 'Summon Warhorse', 'Cleanse', 'Hammer of Wrath' } },
+      { 44, { 'Summon Warhorse', 'Cleanse', 'Hammer of Wrath', 'Holy Shock' } },
     },
-    once = { 'Seal of Righteousness', 'Seal of Command', 'Holy Light', 'Flash of Light' },
+    once = { 'Seal of Command', 'Holy Light', 'Flash of Light', 'Holy Shock' },   -- v10: Righteousness leaves the pad once Command is known
     never = {},
     ownSlot = {},
   },
