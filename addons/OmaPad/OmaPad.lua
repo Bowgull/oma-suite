@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 10 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 14 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -53,7 +53,44 @@ MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (hi
 local MASTERCRAFT_MACRO = { 'Mastercraft', '/mc', 'Trade_BlackSmithing' }
 -- all of Polestar (guide window, arrow, map pins) off and back on: its own hide switch (Joshua: the arrow stayed)
 local POLESTAR_MACRO = { 'Polestar', '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'INV_Misc_Map_01' }
-MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO }
+-- Weapon stone (Joshua 2026-12-08: "I would love the stone... for it to understand which stone is in my bag"): the best
+-- stone in the bags that fits the main-hand weapon (sharpening stones for blades and axes, weightstones for maces and
+-- staves) and that he is high enough to use, put straight on the main hand (/use 16). Rebuilt whenever the bags change.
+local SHARP_STONES = { 12404, 7964, 2871, 2863, 2862 }   -- Dense, Solid, Heavy, Coarse, Rough Sharpening Stone
+local WEIGHT_STONES = { 12643, 7965, 3241, 3240, 3239 }  -- Dense, Solid, Heavy, Coarse, Rough Weightstone
+local function stoneBody()
+  local w = GetInventoryItemID and GetInventoryItemID('player', 16)
+  local blunt = false
+  if w and C_Item and C_Item.GetItemInfoInstant then
+    local _, _, _, _, _, classID, subID = C_Item.GetItemInfoInstant(w)
+    blunt = classID == 2 and (subID == 4 or subID == 5 or subID == 10)   -- one- and two-handed maces, staves
+  end
+  local have = C_Item and C_Item.GetItemCount or GetItemCount
+  local usable = C_Item and C_Item.IsUsableItem or IsUsableItem
+  for _, id in ipairs(blunt and WEIGHT_STONES or SHARP_STONES) do
+    if have(id) > 0 and (not usable or usable(id)) then return '#showtooltip item:' .. id .. '\n/use item:' .. id .. '\n/use 16' end
+  end
+  return '/run print("|cffe8c860Omashu:|r no ' .. (blunt and 'weightstone' or 'sharpening stone') .. ' for this weapon in your bags")'
+end
+local STONE_MACRO = { 'Stone', function() return stoneBody() end, 'INV_MISC_QUESTIONMARK' }   -- the icon follows #showtooltip
+-- Camp (Joshua 2026-12-08: "can you make it just put it underneath my feet?"): each camp item goes down where he stands
+-- ([@player] answers a place-it-on-the-ground cursor; items without one ignore it), so nothing to aim with the pad.
+local function campBody(ids, what)
+  local have = C_Item and C_Item.GetItemCount or GetItemCount
+  for _, id in ipairs(ids) do
+    if have(id) > 0 then return '#showtooltip item:' .. id .. '\n/use [@player] item:' .. id end
+  end
+  return '/run print("|cffe8c860Omashu:|r no ' .. what .. ' in your bags")'
+end
+local function campMacro(name, ids, what) return { name, function() return campBody(ids, what) end, 'INV_MISC_QUESTIONMARK' } end
+local CAMP_MACROS = {
+  campMacro('Sleep', { 211527 }, 'sleeping bag'),       -- Cozy Sleeping Bag: rested XP bonus, 1 h cooldown
+  campMacro('Campfire', { 279981 }, 'campfire kit'),    -- Basic Campfire Kit (Cooking)
+  campMacro('Candle', { 279962 }, 'incense candle'),    -- Incense Candle (Herbalism): Intellect for the camp
+  campMacro('Chair', { 279979 }, 'camp chair'),         -- Camp Chair (Skinning): 2% crit for the camp
+}
+MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO, STONE_MACRO,
+  CAMP_MACROS[1], CAMP_MACROS[2], CAMP_MACROS[3], CAMP_MACROS[4] }
 local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO, SCENIC_MACRO } end
 -- the warlock's retired macros (character macros, so only ever on the warlock)
 local OLD_MACROS = { WARLOCK = { 'Bolt', 'PetGo', 'PetBack', 'PetMove', 'PetOne', 'PetTwo', 'Stone', 'Drink',
@@ -65,6 +102,7 @@ local POTIONS = { 13446, 3928, 1710, 929, 858, 118 }               -- Major .. M
 -- throw (their ids not known yet: add them when seen in game). Icy Veins: grenades are "incredibly potent" for paladins.
 local BOMBS = { 10646, 15993, 16005, 10562, 18641, 10507, 4394, 4390, 4380, 6714, 4374, 4370, 4365, 4360, 4358 }
 local STONES = { 9421, 5510, 5509, 5511, 5512 }                    -- Major .. Minor Healthstone, best first
+local ELIXIRS = { 9206, 3391, 2454 }                                  -- Giants, Ogre's Strength, Minor Strength, best first
 local WATERS = { 8766, 1645, 1708, 1205, 1179, 159 }                -- vendor water, best first
 local FOODS  = { 8948, 4608, 4607, 4606, 4605, 4604 }               -- vendor mushrooms (Undercity), best first
 
@@ -148,13 +186,11 @@ LAYOUTS.WARLOCK = {
 -- Righteousness drops to down (the Unsealed Wrath swap at 40). The same for Holy Light (LT X -> LT Y at 20).
 -- Racials are listed for both paladin races, so the button is right whichever one he plays.
 LAYOUTS.PALADIN = {
-  -- v10 (same day): Joshua plays Whiter's Shockadin leveling build (31 Holy / 20 Ret, Mobalytics): no Unsealed Wrath,
-  -- so no second seal; Holy Shock's spot waits on RT + D-pad right.
-  -- v9 (same day): no aura button.
-  -- v8 (Joshua 2026-12-08, level 24 Undead Ret, world PvP while questing): one trigger, one job. RT = fight, LT = heal,
-  -- LT+RT = survive, bare D-pad = blessings on the run ("Giving people either Kings, Wisdom or Might is really
-  -- important... it's really polite"). The shotgun is RT A then RT X: stun, then Judgement of Command for double damage.
-  -- Town and travel (hearth, food, water, toggles, mount, professions) move to set 2. Bombs dropped (no Engineering).
+  -- v14 (Joshua 2026-12-08, level 24 Undead Shockadin, Whiter's leveling build; world PvP while questing). One place,
+  -- one job: RT = fight, LT = heal (and recover between pulls: "I've really just been healing myself and then drinking"),
+  -- LT+RT face = "oh no", LT+RT D-pad = between fights, bare D-pad = blessings and the view ("Giving people either
+  -- Kings, Wisdom or Might is really important... it's really polite"; Scenic: "something I use so often").
+  -- The shotgun is RT A then RT X: stun, then Judgement of Command for double damage. History: v4-v7 in git.
   -- RT + face: the shotgun
   { 1, 'RT', A, 'spell', 'Hammer of Justice' },                            -- stun first...
   { 1, 'RT', X, 'spell', 'Judgement' },                                    -- ...then Judge Command for double damage
@@ -162,51 +198,54 @@ LAYOUTS.PALADIN = {
   { 1, 'RT', B, 'spell', 'Holy Strike' },
   -- RT + D-pad: the rest of the fight
   { 1, 'RT', U, 'spell', 'Exorcism' },                                     -- undead and demons, a 30 yd pull
-  { 1, 'RT', R, 'spell', 'Holy Shock' },                                   -- v10: Shockadin build (Whiter's), talent at 43-47; empty until then
-  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 3+ mobs
+  { 1, 'RT', R, 'spell', 'Holy Shock' },                                   -- talent at 43-47 (Whiter's build); empty until then
+  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 2+ mobs
   { 1, 'RT', D, 'spell', 'Seal of Justice' },                              -- world PvP: stops runners
   -- LT + face: heal
   { 1, 'LT', A, 'spell', 'Lay on Hands' },
   { 1, 'LT', X, 'spell', { 'Flash of Light', 'Holy Light' } },
   { 1, 'LT', Y, 'spell', 'Holy Light' },
   { 1, 'LT', B, 'spell', { 'Cleanse', 'Purify' } },                        -- poisons and diseases; Cleanse from 42
-  -- LT + D-pad: heals from the bags
-  { 1, 'LT', U, 'item', POTIONS },                                         -- best healing potion in the bags
-  { 1, 'LT', R, 'item', BANDAGES },                                        -- best bandage in the bags
-  -- LT + D-pad left/down: the two toggles he uses all the time (v10: back on set 1, "you also just took away my scenic
-  -- mode and my Polestar off and on. That's not great.")
-  { 1, 'LT', L, 'macro', 'Polestar' },                                     -- guide on/off
-  { 1, 'LT', D, 'macro', 'Scenic' },                                       -- scenic mode, sheet 33
-  -- LT + RT: survive
+  -- LT + D-pad: recover
+  { 1, 'LT', U, 'item', POTIONS },                                         -- best healing potion (fills when he has one)
+  { 1, 'LT', R, 'drink', WATERS },
+  { 1, 'LT', L, 'spell', { 'Cannibalize', 'Perception' } },                -- racial: health and mana from a corpse
+  { 1, 'LT', D, 'food', FOODS },                                           -- Well Fed food first (+5% kill XP)
+  -- LT + RT + face: oh no
   { 1, 'LTRT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },     -- Shield from 34
   { 1, 'LTRT', X, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },-- racial: breaks fear, charm, sleep
   { 1, 'LTRT', Y, 'spell', 'Blessing of Protection' },                     -- on yourself or a friend (you can't attack under it)
   { 1, 'LTRT', B, 'spell', 'Blessing of Freedom' },                        -- snares and roots
-  { 1, 'LTRT', U, 'spell', { 'Cannibalize', 'Perception' } },              -- racial: 35% health back
-  { 1, 'LTRT', R, 'spell', 'Seal of the Crusader' },                       -- bosses and elites: Judge Crusader, then swap to Command
-  -- bare D-pad: blessings on the run (target a passer-by and tap; no target = yourself)
+  -- LT + RT + D-pad: between fights
+  { 1, 'LTRT', U, 'macro', 'Stone' },                                      -- the right weapon stone, straight onto the weapon
+  { 1, 'LTRT', R, 'macro', 'Polestar' },                                   -- guide on/off
+  { 1, 'LTRT', L, 'item', ELIXIRS },                                       -- best strength elixir in the bags
+  { 1, 'LTRT', D, 'macro', 'Sleep' },                                      -- Cozy Sleeping Bag, dropped at his feet
+  -- bare D-pad: blessings (target a passer-by and tap; no target = yourself) and the view
   { 1, 'none', U, 'spell', 'Blessing of Kings' },
   { 1, 'none', R, 'spell', 'Blessing of Might' },
   { 1, 'none', L, 'spell', 'Blessing of Wisdom' },
-  -- bare D-pad down: empty on purpose (Joshua: auras are already on LB + LT, Blizzard's own)
-  -- SET 2 (LB+RB, D-pad right): town, travel and the rare ones.
+  { 1, 'none', D, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33
+  -- SET 2 (LB+RB, D-pad right): town, travel, camp and the rare ones.
   { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40)
   { 2, 'none', R, 'spell', 'Redemption' },
   { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
   { 2, 'LT', A, 'item', 6948 },                                            -- Hearthstone
+  { 2, 'LT', X, 'spell', 'Seal of the Crusader' },                         -- bosses and elites: Judge Crusader, then swap to Command
   { 2, 'LT', B, 'macro', 'Mastercraft' },                                  -- professions window
-  { 2, 'LT', U, 'food', FOODS },                                           -- +5% kill XP (Well Fed)
-  { 2, 'LT', R, 'drink', WATERS },
   { 2, 'LT', L, 'spell', 'Turn Undead' },                                  -- 24
   { 2, 'RT', X, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
-  { 2, 'RT', Y, 'spell', 'Repentance' },                                   -- talent, 30-33
+  { 2, 'RT', Y, 'spell', 'Repentance' },                                   -- not in Whiter's build; fills if he ever takes it
   { 2, 'RT', B, 'spell', 'Righteous Fury' },                               -- tanking only
   { 2, 'RT', A, 'spell', 'Seal of Fury' },                                 -- tanking only
   { 2, 'RT', L, 'spell', 'Concentration Aura' },
   { 2, 'RT', U, 'spell', 'Shadow Resistance Aura' },                       -- 28
   { 2, 'RT', R, 'spell', 'Frost Resistance Aura' },                        -- 32
   { 2, 'RT', D, 'spell', 'Fire Resistance Aura' },                         -- 36
+  { 2, 'LTRT', X, 'macro', 'Campfire' },                                   -- camp, each dropped at his feet
+  { 2, 'LTRT', Y, 'macro', 'Candle' },
+  { 2, 'LTRT', B, 'macro', 'Chair' },
   { 2, 'LTRT', A, 'spell', 'Find Herbs' },
   { 2, 'LTRT', D, 'spell', 'First Aid' },
   { 2, 'LTRT', R, 'spell', 'Cooking' },
@@ -328,7 +367,12 @@ local function sigOf(slot)
   if not HasAction(slot) then return nil end
   local ty, id = GetActionInfo(slot)
   if ty == 'spell' then return 'spell:' .. tostring(spellName(id)) end
-  if ty == 'macro' then return 'macro:' .. tostring((GetMacroInfo(id))) end
+  -- A macro that shows an item (#showtooltip item:...) reports that item's id here, not its macro index (seen 2026-12-08:
+  -- Stone, Sleep and Chair read as macro:nil). The button's own text is the macro's name in that case.
+  if ty == 'macro' then
+    local n = GetMacroInfo(id); if (not n or n == '') and GetActionText then n = GetActionText(slot) end
+    return 'macro:' .. tostring(n)
+  end
   if ty == 'item' then return 'item:' .. tostring(id) end
   return tostring(ty) .. ':' .. tostring(id)
 end

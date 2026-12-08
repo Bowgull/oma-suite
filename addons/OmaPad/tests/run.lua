@@ -175,31 +175,30 @@ tests['paladin: level 6 fills the pull, the seal and Holy Light once'] = functio
   -- v8 (2026-12-08): RT fight, LT heal, LT+RT survive, bare D-pad blessings; Crusader on LT+RT right (bosses)
   eq(spellOn(1, 'RT', X), 'Judgement'); eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
   eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), nil, 'no second Righteousness yet')
-  eq(spellOn(1, 'LTRT', R), 'Seal of the Crusader', 'Crusader on the survive trigger, off the fight row')
+  eq(spellOn(2, 'LT', X), 'Seal of the Crusader', 'Crusader on set 2 (bosses only)')
   eq(spellOn(1, 'LT', X), 'Holy Light'); eq(spellOn(1, 'LT', Y), nil, 'no second Holy Light yet')
   eq(spellOn(1, 'LTRT', A), 'Divine Protection')
   eq(spellOn(1, 'LTRT', X), 'Will to Survive', 'racial on the survive trigger')
-  eq(spellOn(1, 'LTRT', U), 'Perception')
-  eq(spellOn(1, 'none', D), nil, 'no aura button (v9)'); eq(spellOn(1, 'none', R), 'Blessing of Might', 'Might on the bare D-pad')
+  eq(spellOn(1, 'LT', L), 'Perception', 'racial on the recover D-pad')
+  eq(spellOn(1, 'none', D), nil, 'no aura button (Scenic is a macro there)'); eq(spellOn(1, 'none', R), 'Blessing of Might', 'Might on the bare D-pad')
   ok(GetMacroIndexByName('Meters') > 0, 'Meters macro made')
   eq(GetMacroIndexByName('PetFight'), 0, 'no demon macros on a paladin'); eq(GetMacroIndexByName('PetHome'), 0)
 end
 
-tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+RT'] = function()
+tests['paladin v14: First Aid, Cooking, Fishing on set 2 LT+RT; no bandage button'] = function()
   load('PALADIN', 'Pally', {}, nil)
   W.bags[3530] = 5; W.bags[6450] = 3                                -- wool, silk bandages
   learn({ 'First Aid', 'Cooking', 'Fishing', 'Holy Light' }); pad()
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
-  local a = W.slots[slotOf(1, 'LT', R)]
-  ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the heal trigger, D-pad right (v8)')
-  eq(OmaPadCharDB.layoutV, 10, 'paladin layout v10')
+  for s = 181, 264 do local a = W.slots[s]; ok(not (a and a[1] == 'item' and (a[2] == 6450 or a[2] == 3530)), 'no bandage button (Joshua heals and drinks)') end
+  eq(OmaPadCharDB.layoutV, 14, 'paladin layout v14')
 end
 
-tests['paladin v10: Mastercraft on set 2 LT B, Polestar on/off on set 1 LT left'] = function()
+tests['paladin v14: Mastercraft on set 2 LT B, Polestar on/off on set 1 LT+RT right'] = function()
   load('PALADIN', 'Pally', {}, nil)
   learn({ 'Holy Light', 'Find Minerals', 'Blacksmithing' }); pad()
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
-  eq(macroOn(2, 'LT', B), 'Mastercraft'); eq(macroOn(1, 'LT', L), 'Polestar')
+  eq(macroOn(2, 'LT', B), 'Mastercraft'); eq(macroOn(1, 'LTRT', R), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
   ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
@@ -711,12 +710,50 @@ tests['scenic: will not start in a fight; the Scenic macro is made'] = function(
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
 end
-tests['paladin v10: Polestar on set 1 LT left, Scenic on LT down; his own button there stays'] = function()
+tests['paladin v14: Polestar on set 1 LT+RT right, Scenic on the bare D-pad down; his own button there stays'] = function()
   local w = load('PALADIN', 'Bunji', {}, nil); pad('')
-  local a = W.slots[slotOf(1, 'LT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on LT down')
-  a = W.slots[slotOf(1, 'LT', L)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on LT left')
-  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LT', D)] = { 'item', 4242 }; pad('')
-  a = W.slots[slotOf(1, 'LT', D)]; ok(a and a[2] == 4242, 'his button kept')
+  local a = W.slots[slotOf(1, 'none', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on the bare D-pad down')
+  a = W.slots[slotOf(1, 'LTRT', R)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on LT+RT right')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'none', D)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(1, 'none', D)]; ok(a and a[2] == 4242, 'his button kept')
+end
+tests['paladin v11: the stone button picks the stone that fits the weapon and his level; elixir and sleeping bag placed'] = function()
+  load('PALADIN', 'Bunji', {}, nil)
+  local weapon = 13016
+  _G.GetInventoryItemID = function(_, slot) if slot == 16 then return weapon end end
+  C_Item.GetItemInfoInstant = function(id) if id == 13016 then return id, nil, nil, nil, nil, 2, 1 end   -- two-handed axe
+    if id == 9999 then return id, nil, nil, nil, nil, 2, 5 end end                                       -- two-handed mace
+  C_Item.IsUsableItem = function(id) return id ~= 7964 and id ~= 7965 end                                -- Solid needs 25
+  W.bags[2871] = 33; W.bags[7964] = 2; W.bags[3241] = 4; W.bags[2454] = 32; W.bags[211527] = 1
+  pad('')
+  local function body(n) local i = GetMacroIndexByName(n); return i > 0 and select(3, GetMacroInfo(i)) end
+  eq(body('Stone'), '#showtooltip item:2871\n/use item:2871\n/use 16', 'axe: Heavy Sharpening Stone (Solid is too high)')
+  local a = W.slots[slotOf(1, 'LTRT', U)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Stone'), 'Stone on LT+RT up (between fights)')
+  a = W.slots[slotOf(1, 'LTRT', L)]; ok(a and a[1] == 'item' and a[2] == 2454, 'elixir on LT+RT left')
+  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Sleep'), 'sleeping bag on LT+RT down')
+  eq(body('Sleep'), '#showtooltip item:211527\n/use [@player] item:211527', 'sleeping bag goes down at his feet')
+  ok(body('Chair'):find('no camp chair', 1, true), 'no chair in the bags: says so')
+  W.bags[279979] = 15; pad('')
+  eq(body('Chair'), '#showtooltip item:279979\n/use [@player] item:279979')
+  a = W.slots[slotOf(2, 'LTRT', B)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Chair'), 'chair on set 2 LT+RT B')
+  a = W.slots[slotOf(2, 'LTRT', X)]; ok(a and a[2] == GetMacroIndexByName('Campfire'), 'campfire on set 2 LT+RT X')
+  weapon = 9999; pad('')
+  eq(body('Stone'), '#showtooltip item:3241\n/use item:3241\n/use 16', 'mace: Heavy Weightstone')
+  W.bags[3241] = nil; pad('')
+  ok(body('Stone'):find('no weightstone', 1, true), 'no stone: says so instead of doing nothing')
+  _G.GetInventoryItemID = nil; C_Item.IsUsableItem = nil; C_Item.GetItemInfoInstant = function() return nil end
+end
+tests['macros that show an item are still known by name (no false doubles)'] = function()
+  load('PALADIN', 'Bunji', {}, nil)
+  W.bags[2871] = 5; W.bags[211527] = 1; pad('')
+  local stone, sleep = slotOf(1, 'LTRT', U), slotOf(1, 'LTRT', D)
+  local real = _G.GetActionInfo
+  _G.GetActionInfo = function(s) if s == stone then return 'macro', 2871 end; if s == sleep then return 'macro', 211527 end; return real(s) end
+  _G.GetActionText = function(s) if s == stone then return 'Stone' end; if s == sleep then return 'Sleep' end end
+  pad('')
+  eq(#(OmaPadCharDB.check.dups), 0, 'no doubles')
+  eq(OmaPadCharDB.mine[stone], 'macro:Stone'); eq(OmaPadCharDB.his[stone], nil, 'not taken as his')
+  _G.GetActionInfo = real; _G.GetActionText = nil
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
