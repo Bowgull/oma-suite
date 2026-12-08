@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 7 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 9 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -148,61 +148,62 @@ LAYOUTS.WARLOCK = {
 -- Righteousness drops to down (the Unsealed Wrath swap at 40). The same for Holy Light (LT X -> LT Y at 20).
 -- Racials are listed for both paladin races, so the button is right whichever one he plays.
 LAYOUTS.PALADIN = {
-  -- v4 (Joshua 2026-11-27, Undead Horde paladin, mockup omashu/pad/23): each trigger is one job. RT is the whole attack:
-  -- seal and Judgement side by side ("I hate having to press up for the seal I'm using to judge off a right trigger"),
-  -- the strikes, and Hammer of Justice, which starts the double-damage Judgement of Command. LT gets you out of trouble.
-  -- The D-pad alone is upkeep. No seal he doesn't use on the attack section: Crusader (bosses only) goes to set 2.
-  -- RT + face: the attack
-  { 1, 'RT', X, 'spell', 'Judgement' },                                    -- 4: on cooldown, off the global cooldown
-  { 1, 'RT', Y, 'spell', { 'Seal of Command', 'Seal of Righteousness' } }, -- main seal: Command from 22
-  { 1, 'RT', B, 'spell', 'Holy Strike' },                                  -- 6
-  { 1, 'RT', A, 'spell', 'Exorcism' },                                     -- 20: undead and demons, a 30 yd pull
-  -- RT + D-pad: the rest of the attack
-  { 1, 'RT', U, 'spell', 'Hammer of Justice' },                            -- 8: stun, then Judge Command for double
-  { 1, 'RT', R, 'spell', 'Seal of Righteousness' },                        -- the second seal for Unsealed Wrath's swap (40); fills once Command is known
-  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 20: 3+ mobs
-  { 1, 'RT', D, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
-  -- LT + face: heal and protect
-  { 1, 'LT', X, 'spell', { 'Flash of Light', 'Holy Light' } },             -- Holy Light until 20
-  { 1, 'LT', Y, 'spell', 'Holy Light' },                                   -- fills at 20
-  { 1, 'LT', B, 'spell', 'Repentance' },                                   -- talent, 33
-  { 1, 'LT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },       -- Protection from 6 (6 s immunity), Shield from 34
-  -- LT + D-pad: escape
-  { 1, 'LT', U, 'spell', { 'Cannibalize', 'Perception' } },                -- racial: 35% health and mana
-  { 1, 'LT', R, 'spell', 'Lay on Hands' },                                 -- 10
-  { 1, 'LT', L, 'spell', 'Blessing of Freedom' },                          -- 18
-  { 1, 'LT', D, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },  -- racial: after the fear lands
-  -- bare D-pad: upkeep
-  { 1, 'none', U, 'spell', { 'Blessing of Kings', 'Blessing of Might' } }, -- Kings from 20
-  { 1, 'none', R, 'item', POTIONS },                                       -- best healing potion in the bags
-  { 1, 'none', L, 'item', BANDAGES },                                      -- best bandage in the bags
-  { 1, 'none', D, 'item', BOMBS },                                         -- best throwable in the bags
-  -- LT + RT: out of the fight
-  { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone
-  -- v7 (Joshua 2026-11-28: "I'm really using the toggles a lot... The food and the water can switch over to the D-pad")
-  { 1, 'LTRT', X, 'macro', 'Polestar' },                                   -- guide on/off (v7: X, was D-pad down)
-  { 1, 'LTRT', L, 'macro', 'Mastercraft' },                                -- professions window
-  { 1, 'LTRT', Y, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33 (v7: Y, was D-pad right)
-  { 1, 'LTRT', D, 'food', FOODS },                                         -- +5% kill XP (Well Fed) (v7: was X)
-  { 1, 'LTRT', R, 'drink', WATERS },                                       -- (v7: was Y)
-  { 1, 'LTRT', B, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the aura
-  -- SET 2 (LB+RB, D-pad right): travel and utility, same places as before.
+  -- v9 (same day): no aura button.
+  -- v8 (Joshua 2026-12-08, level 24 Undead Ret, world PvP while questing): one trigger, one job. RT = fight, LT = heal,
+  -- LT+RT = survive, bare D-pad = blessings on the run ("Giving people either Kings, Wisdom or Might is really
+  -- important... it's really polite"). The shotgun is RT A then RT X: stun, then Judgement of Command for double damage.
+  -- Town and travel (hearth, food, water, toggles, mount, professions) move to set 2. Bombs dropped (no Engineering).
+  -- RT + face: the shotgun
+  { 1, 'RT', A, 'spell', 'Hammer of Justice' },                            -- stun first...
+  { 1, 'RT', X, 'spell', 'Judgement' },                                    -- ...then Judge Command for double damage
+  { 1, 'RT', Y, 'spell', { 'Seal of Command', 'Seal of Righteousness' } }, -- main seal
+  { 1, 'RT', B, 'spell', 'Holy Strike' },
+  -- RT + D-pad: the rest of the fight
+  { 1, 'RT', U, 'spell', 'Exorcism' },                                     -- undead and demons, a 30 yd pull
+  { 1, 'RT', R, 'spell', 'Seal of Righteousness' },                        -- the second seal (Unsealed Wrath's swap at 40)
+  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 3+ mobs
+  { 1, 'RT', D, 'spell', 'Seal of Justice' },                              -- world PvP: stops runners
+  -- LT + face: heal
+  { 1, 'LT', A, 'spell', 'Lay on Hands' },
+  { 1, 'LT', X, 'spell', { 'Flash of Light', 'Holy Light' } },
+  { 1, 'LT', Y, 'spell', 'Holy Light' },
+  { 1, 'LT', B, 'spell', { 'Cleanse', 'Purify' } },                        -- poisons and diseases; Cleanse from 42
+  -- LT + D-pad: heals from the bags
+  { 1, 'LT', U, 'item', POTIONS },                                         -- best healing potion in the bags
+  { 1, 'LT', R, 'item', BANDAGES },                                        -- best bandage in the bags
+  -- LT + RT: survive
+  { 1, 'LTRT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },     -- Shield from 34
+  { 1, 'LTRT', X, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },-- racial: breaks fear, charm, sleep
+  { 1, 'LTRT', Y, 'spell', 'Blessing of Protection' },                     -- on yourself or a friend (you can't attack under it)
+  { 1, 'LTRT', B, 'spell', 'Blessing of Freedom' },                        -- snares and roots
+  { 1, 'LTRT', U, 'spell', { 'Cannibalize', 'Perception' } },              -- racial: 35% health back
+  { 1, 'LTRT', R, 'spell', 'Seal of the Crusader' },                       -- bosses and elites: Judge Crusader, then swap to Command
+  -- bare D-pad: blessings on the run (target a passer-by and tap; no target = yourself)
+  { 1, 'none', U, 'spell', 'Blessing of Kings' },
+  { 1, 'none', R, 'spell', 'Blessing of Might' },
+  { 1, 'none', L, 'spell', 'Blessing of Wisdom' },
+  -- bare D-pad down: empty on purpose (Joshua: auras are already on LB + LT, Blizzard's own)
+  -- SET 2 (LB+RB, D-pad right): town, travel and the rare ones.
   { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40)
-  { 2, 'none', R, 'spell', 'Redemption' },                                 -- 12
+  { 2, 'none', R, 'spell', 'Redemption' },
   { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
-  { 2, 'LT', X, 'spell', 'Blessing of Wisdom' },                           -- 14
-  { 2, 'LT', Y, 'spell', 'Blessing of Protection' },                       -- 10
-  { 2, 'LT', B, 'spell', { 'Cleanse', 'Purify' } },                        -- Cleanse from 42
-  { 2, 'LT', A, 'spell', 'Turn Undead' },                                  -- 24
-  { 2, 'RT', L, 'spell', 'Concentration Aura' },                           -- 22
+  { 2, 'LT', A, 'item', 6948 },                                            -- Hearthstone
+  { 2, 'LT', X, 'macro', 'Polestar' },                                     -- guide on/off
+  { 2, 'LT', Y, 'macro', 'Scenic' },                                       -- scenic mode, sheet 33
+  { 2, 'LT', B, 'macro', 'Mastercraft' },                                  -- professions window
+  { 2, 'LT', U, 'food', FOODS },                                           -- +5% kill XP (Well Fed)
+  { 2, 'LT', R, 'drink', WATERS },
+  { 2, 'LT', L, 'spell', 'Turn Undead' },                                  -- 24
+  { 2, 'RT', X, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
+  { 2, 'RT', Y, 'spell', 'Repentance' },                                   -- talent, 30-33
+  { 2, 'RT', B, 'spell', 'Righteous Fury' },                               -- tanking only
+  { 2, 'RT', A, 'spell', 'Seal of Fury' },                                 -- tanking only
+  { 2, 'RT', L, 'spell', 'Concentration Aura' },
   { 2, 'RT', U, 'spell', 'Shadow Resistance Aura' },                       -- 28
   { 2, 'RT', R, 'spell', 'Frost Resistance Aura' },                        -- 32
   { 2, 'RT', D, 'spell', 'Fire Resistance Aura' },                         -- 36
-  { 2, 'LTRT', X, 'spell', 'Righteous Fury' },                             -- tanking only
-  { 2, 'LTRT', Y, 'spell', 'Seal of Fury' },                               -- tanking only
-  { 2, 'LTRT', B, 'spell', 'Seal of the Crusader' },                       -- bosses and elites only (sources disagree on normal mobs)
-  { 2, 'LTRT', A, 'spell', 'Find Herbs' },                                 -- Herbalism (was Smelting: Bujuju mines)
+  { 2, 'LTRT', A, 'spell', 'Find Herbs' },
   { 2, 'LTRT', D, 'spell', 'First Aid' },
   { 2, 'LTRT', R, 'spell', 'Cooking' },
   { 2, 'LTRT', L, 'spell', 'Fishing' },

@@ -172,15 +172,15 @@ tests['paladin: level 6 fills the pull, the seal and Holy Light once'] = functio
   learn({ 'Seal of Righteousness', 'Holy Light', 'Devotion Aura', 'Judgement', 'Blessing of Might', 'Holy Strike',
           'Seal of the Crusader', 'Divine Protection', 'Will to Survive', 'Perception' })
   pad()
-  -- v4 (2026-11-27): RT is the whole attack, seal beside Judgement; Crusader on set 2
+  -- v8 (2026-12-08): RT fight, LT heal, LT+RT survive, bare D-pad blessings; Crusader on LT+RT right (bosses)
   eq(spellOn(1, 'RT', X), 'Judgement'); eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
   eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), nil, 'no second Righteousness yet')
-  eq(spellOn(2, 'LTRT', B), 'Seal of the Crusader', 'Crusader off the attack section')
+  eq(spellOn(1, 'LTRT', R), 'Seal of the Crusader', 'Crusader on the survive trigger, off the fight row')
   eq(spellOn(1, 'LT', X), 'Holy Light'); eq(spellOn(1, 'LT', Y), nil, 'no second Holy Light yet')
-  eq(spellOn(1, 'LT', A), 'Divine Protection')
-  eq(spellOn(1, 'LT', D), 'Will to Survive', 'racial on LT (getting out of trouble)')
-  eq(spellOn(1, 'LT', U), 'Perception')
-  eq(spellOn(1, 'LTRT', B), 'Devotion Aura'); eq(spellOn(1, 'none', U), 'Blessing of Might', 'blessing on the bare D-pad')
+  eq(spellOn(1, 'LTRT', A), 'Divine Protection')
+  eq(spellOn(1, 'LTRT', X), 'Will to Survive', 'racial on the survive trigger')
+  eq(spellOn(1, 'LTRT', U), 'Perception')
+  eq(spellOn(1, 'none', D), nil, 'no aura button (v9)'); eq(spellOn(1, 'none', R), 'Blessing of Might', 'Might on the bare D-pad')
   ok(GetMacroIndexByName('Meters') > 0, 'Meters macro made')
   eq(GetMacroIndexByName('PetFight'), 0, 'no demon macros on a paladin'); eq(GetMacroIndexByName('PetHome'), 0)
 end
@@ -190,16 +190,16 @@ tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+
   W.bags[3530] = 5; W.bags[6450] = 3                                -- wool, silk bandages
   learn({ 'First Aid', 'Cooking', 'Fishing', 'Holy Light' }); pad()
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
-  local a = W.slots[slotOf(1, 'none', L)]
-  ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the bare D-pad left (v4)')
-  eq(OmaPadCharDB.layoutV, 7, 'paladin layout v7')
+  local a = W.slots[slotOf(1, 'LT', R)]
+  ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the heal trigger, D-pad right (v8)')
+  eq(OmaPadCharDB.layoutV, 9, 'paladin layout v9')
 end
 
-tests['paladin v3: Mastercraft and Polestar on/off on set 1 LT+RT left and right'] = function()
+tests['paladin v8: Mastercraft and Polestar on/off on set 2 LT B and X'] = function()
   load('PALADIN', 'Pally', {}, nil)
   learn({ 'Holy Light', 'Find Minerals', 'Blacksmithing' }); pad()
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
-  eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', X), 'Polestar')
+  eq(macroOn(2, 'LT', B), 'Mastercraft'); eq(macroOn(2, 'LT', X), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
   ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
@@ -232,9 +232,9 @@ tests['new character: the game\'s own starting buttons are laid out by the add-o
   W.slots[slotOf(1, 'none', D)] = { 'spell', spellId('Perception') }
   pad()
   eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
-  eq(spellOn(1, 'LT', D), 'Will to Survive', 'racial on its own button')
+  eq(spellOn(1, 'LTRT', X), 'Will to Survive', 'racial on its own button')
   eq(spellOn(1, 'none', U), nil, 'starting extra cleared (no blessing known yet)')
-  eq(spellOn(1, 'none', D), nil, 'starting extra cleared (no bombs in the bags)')
+  eq(spellOn(1, 'none', D), nil, 'starting extra cleared (nothing goes there)')
   eq(#(OmaPadCharDB.check.dups), 0, 'no duplicates')
   eq(OmaPadCharDB.fresh, nil, 'one time only')
 end
@@ -247,10 +247,10 @@ tests['paladin: level 20 upgrades in place and the old spell drops to its second
   pad()
   eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), 'Seal of Righteousness', 'swap seal')
   eq(spellOn(1, 'LT', X), 'Flash of Light'); eq(spellOn(1, 'LT', Y), 'Holy Light')
-  eq(spellOn(1, 'LTRT', B), 'Retribution Aura', 'aura upgraded')
-  eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', A), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Might -> Kings')
+  eq(spellOn(1, 'none', D), nil, 'still no aura button')
+  eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', U), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Kings on its own button')
   learn({ 'Divine Shield' }); pad()
-  eq(spellOn(1, 'LT', A), 'Divine Shield', 'Divine Protection -> Divine Shield')
+  eq(spellOn(1, 'LTRT', A), 'Divine Shield', 'Divine Protection -> Divine Shield')
 end
 
 tests['paladin: a button he changes is his for good'] = function()
@@ -571,7 +571,7 @@ tests['landing: spells learned at a trainer wait until the trainer window closes
   eq(w.log(), '', 'nothing while the trainer is open')
   learn({ 'Lay on Hands' })                                  -- learned just before closing: not looked at yet
   w.fire('TRAINER_CLOSED'); w.run()
-  local s1, s2 = slotOf(1, 'RT', U), slotOf(1, 'LT', R)
+  local s1, s2 = slotOf(1, 'RT', A), slotOf(1, 'LT', A)
   eq(w.log(), 'start layer:11 new:' .. s1 .. ' layer:12 new:' .. s2 .. ' end', 'both play once the window closes, RT before LT')
   eq(#w.sounds, 1, 'one fanfare for the whole batch')
 end
@@ -579,7 +579,7 @@ end
 tests['landing: a spell from a quest or tome plays right away'] = function()
   local w = clockWorld(); lvl6(w)
   learn({ 'Hammer of Justice' }); pad(); w.run(1000)
-  ok(w.log():find('new:' .. slotOf(1, 'RT', U), 1, true), 'played within a second: ' .. w.log())
+  ok(w.log():find('new:' .. slotOf(1, 'RT', A), 1, true), 'played within a second: ' .. w.log())
   w.run(); ok(w.log():find('end', 1, true), 'and ends')
   eq(#w.sounds, 1, 'one chime'); eq(w.sounds[1], 'Interface\\AddOns\\OmaPad\\sounds\\fanfare.ogg/SFX', 'the fanfare on the SFX channel')
 end
@@ -711,12 +711,12 @@ tests['scenic: will not start in a fight; the Scenic macro is made'] = function(
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
 end
-tests['paladin v7: Polestar on LT+RT X, Scenic on Y; his own button there stays'] = function()
+tests['paladin v8: Polestar on set 2 LT X, Scenic on Y; his own button there stays'] = function()
   local w = load('PALADIN', 'Bunji', {}, nil); pad('')
-  local a = W.slots[slotOf(1, 'LTRT', Y)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on Y')
-  a = W.slots[slotOf(1, 'LTRT', X)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on X')
-  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', Y)] = { 'item', 4242 }; pad('')
-  a = W.slots[slotOf(1, 'LTRT', Y)]; ok(a and a[2] == 4242, 'his button kept')
+  local a = W.slots[slotOf(2, 'LT', Y)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on Y')
+  a = W.slots[slotOf(2, 'LT', X)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on X')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(2, 'LT', Y)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(2, 'LT', Y)]; ok(a and a[2] == 4242, 'his button kept')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
