@@ -4,7 +4,7 @@
 -- file (GET /book) and Aang turns it into the book. Nothing here is live: the book says "as of your last reload".
 --
 --   json = { v, at, name, realm, faction, class, zone, level, money (copper), xp, xpMax, unspent, talents = { [name] = rank },
---            spells = { name, ... }, train = { { name, lvl, rank, cost, id } }, fresh = { name, ... }, skills = { [name] = rank }, weapon = { id, name, dps }, bags = { [itemID] = count },
+--            spells = { name, ... }, train = { { name, lvl, rank, cost, id } }, fresh = { name, ... }, skills = { [name] = rank }, caps = { [profession] = max rank }, weapon = { id, name, dps }, bags = { [itemID] = count },
 --            done = { [questID] = true }, log = { questID, ... }, cu = { rich, max, list = { { id, name, slot, price, pct } } } }
 
 local V = 1
@@ -144,6 +144,22 @@ local function skills()
   return out
 end
 
+-- each profession's current cap (75, 150, 225...): the phone's "train the next rank" card (2026-11-28)
+local function caps()
+  local out = {}
+  if GetProfessions and GetProfessionInfo then
+    local list = { GetProfessions() }
+    for k = 1, 8 do
+      local i = list[k]
+      if i then
+        local name, _, _, max = GetProfessionInfo(i)
+        if name and type(max) == 'number' and max > 0 then out[name] = max end
+      end
+    end
+  end
+  return out
+end
+
 local function weapon()
   local id = GetInventoryItemID and GetInventoryItemID('player', 16)
   if not id then return nil end
@@ -207,6 +223,7 @@ local function gather()
   local ok3, sp, tr = pcall(spells); if ok3 then d.spells, d.train = sp, tr end
   local ok4, pt = pcall(trainable, d.level or 0); if ok4 and pt then d.train = pt end
   d.skills = try(skills) or {}
+  d.caps = try(caps) or {}
   d.weapon = try(weapon)
   d.bags = try(bags) or {}
   local ok2, done, log = pcall(quests); if ok2 then d.done, d.log = done, log end
