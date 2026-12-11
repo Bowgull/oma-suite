@@ -1,9 +1,9 @@
 -- Offline tests for OmaRoute:  luajit tests/run.lua   (from the OmaRoute folder)
 -- A fake WoW and a fake Polestar: a dungeon list, tabs, pick-up and hand-in guides that open tabs.
 local W
-local function world(level)
+local function world(level, off)
   W = { faction = 'Horde', level = level, tabs = {}, said = {}, inst = { nil, 'none' }, hand = {}, events = nil, timers = {} }
-  _G.OmaRouteDB = nil
+  _G.OmaRouteDB = (not off) and { route = true } or nil -- the route is off unless turned on (2026-12-10); these tests run it on
   _G.UnitLevel = function() return W.level end
   _G.UnitFactionGroup = function() return W.faction end
   _G.InCombatLockdown = function() return false end
@@ -52,7 +52,7 @@ local function world(level)
     On = function(msg, fn) W.bus[msg] = W.bus[msg] or {}; table.insert(W.bus[msg], fn) end,
     QoL = { Buttons = { TargetNames = function(view, raw, npcs, here, cap, info)
       W.tn = { view = view, raw = raw, npcs = npcs, here = here, cap = cap, info = info, along = #_G.Polestar.Engine.GetAlong() }
-      return { 'x' }, {}, {}, {} end } },
+      return { 'x' }, {}, {}, {}, { 'more' }, { 'sides' } end } },
   }
   _G.Polestar.Engine.GetAlong = function() return { { goals = { { t = 'kill' } } } } end
   W.bus, W.manual, W.toggles, W.step = {}, {}, 0, 1
@@ -73,6 +73,22 @@ local function eq(a, b, m) if a ~= b then error((m or 'eq') .. ': expected ' .. 
 local function ok(v, m) if not v then error(m or 'expected true', 2) end end
 
 local tests = {}
+tests['route off by default (2026-12-10): no pick-up opens at 28, no chat line'] = function()
+  world(30, true)
+  W.tabs = { { guideId = 'h/ash27', title = 'Ashenvale & Thousand Needles' } }
+  fire('PLAYER_ENTERING_WORLD'); fire('PLAYER_LEVEL_UP'); fire('PLAYER_REGEN_ENABLED')
+  ok(not has('lookup/pickup/city-of-dalaran'), 'no Dalaran pick-up'); eq(#W.tabs, 1, 'tabs untouched')
+  SlashCmdList.OMAROUTE('on'); eq(OmaRouteDB.route, true, '/omroute on')
+  SlashCmdList.OMAROUTE('off'); eq(OmaRouteDB.route, nil, '/omroute off')
+end
+
+tests['target list: every value Polestar returns goes back (0.4.5.1 reads more and sides)'] = function()
+  world(30)
+  local view = { index = 1, goals = { { t = 'turnin', npc = 2 } } }
+  local r = { Polestar.QoL.Buttons.TargetNames(view, view.goals, true, true, 5, true) }
+  eq(#r, 6, 'six values back'); eq(r[5] and r[5][1], 'more'); eq(r[6] and r[6][1], 'sides')
+end
+
 tests['Alliance: Polestar dungeons in route switched on at Run them; Horde left off'] = function()
   world(1); W.faction = 'Alliance'; fire('PLAYER_LOGIN')
   eq(Polestar.dungeonRoute, true); eq(Polestar.settings['behavior.dungeons'], 'run')
@@ -217,6 +233,23 @@ tests['/omq asks Polestar for a quest guide and says what happened'] = function(
   _G.SlashCmdList.OMQ('1'); ok(saidHas('too many tabs'), 'says why')
   asked = nil; _G.SlashCmdList.OMQ('abc'); eq(asked, nil, 'no number, nothing asked'); ok(saidHas('needs a quest number'))
   _G.InCombatLockdown = function() return true end; _G.SlashCmdList.OMQ('99156'); ok(saidHas('in a fight'))
+end
+tests['/omq drop abandons a quest in the log, closes its Polestar tab, refuses in a fight'] = function()
+  world(10)
+  local log, closed, steps = { [99] = 4 }, {}, {}
+  _G.C_QuestLog = { GetTitleForQuestID = function(id) return id == 99 and "Arugal's Folly" or nil end,
+    GetLogIndexForQuestID = function(id) return log[id] end,
+    SetSelectedQuest = function(id) steps[#steps + 1] = 'select ' .. id end,
+    SetAbandonQuest = function() steps[#steps + 1] = 'set' end,
+    AbandonQuest = function() steps[#steps + 1] = 'abandon' end }
+  _G.Polestar.Engine = _G.Polestar.Engine or {}
+  _G.Polestar.Engine.GetTabs = function() return { { guideId = 'route' }, { guideId = 'lookup/quest/99' } } end
+  _G.Polestar.Engine.CloseTab = function(i) closed[#closed + 1] = i end
+  _G.SlashCmdList.OMQ('drop 99')
+  eq(table.concat(steps, ','), 'select 99,set,abandon'); eq(closed[1], 2, 'its Polestar tab closed, the route kept')
+  ok(saidHas("dropped Arugal's Folly."), 'says so')
+  _G.SlashCmdList.OMQ('drop 5'); ok(saidHas('is not in your quest log'), 'not in the log: nothing abandoned'); eq(#steps, 3)
+  _G.InCombatLockdown = function() return true end; _G.SlashCmdList.OMQ('drop 99'); ok(saidHas('in a fight')); eq(#steps, 3)
 end
 tests['keep hearth: no error without Polestar, or with an old Polestar lacking the calls'] = function()
   world(30); hills()

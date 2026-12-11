@@ -153,7 +153,14 @@ end
 -- one has the keyboard. The chat box (flag 1) and the auction search boxes (flag 4) have their own flags.
 local function typingFlag()
   local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
-  if not f or f == ourBox or not f.IsObjectType or not f:IsObjectType("EditBox") or not f:IsVisible() then return 0 end
+  if not f or f == ourBox then return 0 end
+  -- A protected box (the game's own secure UI) can hold the keyboard. Asking it anything else from add-on code is
+  -- forbidden and errors every frame (232 BugSack errors on 2026-12-01, and the strip stopped drawing, so the phone
+  -- could not type). IsForbidden is the one question that is always allowed. Only text boxes ever hold the keyboard, and
+  -- the phone's letters arrive as real key presses, so a protected box (the trade window's gold box) still says "type".
+  if f.IsForbidden and f:IsForbidden() then return 16 end
+  local ok, isBox = pcall(f.IsObjectType, f, "EditBox")
+  if not ok or not isBox or not f:IsVisible() then return 0 end
   if ChatEdit_GetActiveWindow and f == ChatEdit_GetActiveWindow() then return 0 end
   if ahOpen and f == searchBox() then return 0 end
   return 16
@@ -323,12 +330,98 @@ g:SetScript("OnUpdate", function()
 end)
 
 
+-- ---------- Lua errors and test output for Claude, as plain text (2026-11-28) ----------
+-- Typing /run into chat tainted the game's UI that day (the controller stopped until /reload), so Claude reads errors
+-- and test output this way instead: lines that start with byte 1 ride the strip like chat, and Couch Mode writes them
+-- to C:\Omashu\perf\wow-bugs.log and wow-test.log, never to the phone. Each line:
+--   \1BUG <n> <k>/<of> <text>    or    \1TEST <n> <k>/<of> <text>
+-- <n> numbers each message; a long one is cut into parts (<k> of <of>) that Couch Mode joins back. They trickle out
+-- one every 0.3 s and stay short (CHUNK bytes), so a burst never pushes chat off the strip.
+-- Errors: !BugGrabber's own "BugGrabber.BugGrabbed" event (EventRegistry, this client's BugGrabber, read on the
+-- laptop 2026-11-28): "x<count> <message> >> <first stack lines>". The same error again within 30 s isn't resent.
+-- Test output: whatever is added to the private chat tab "Oma testing", hooked with hooksecurefunc (never replaced).
+-- Only our own frames: nothing of Blizzard's is written.
+local CHUNK, dq, dqAt, dSerial, dSent = 140, {}, 0, 0, {}
+local function plain(s)   -- colour codes and links out, one line
+  s = tostring(s or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", "")
+  return (s:gsub("[\r\n]+", " "):gsub("%z", ""):gsub("\1", ""))
+end
+local function sendDebug(kind, text)
+  dSerial = (dSerial % 9999) + 1
+  local parts, n = {}, CHUNK - #kind - 14
+  for i = 1, #text, n do parts[#parts + 1] = text:sub(i, i + n - 1) end
+  if #parts == 0 then parts[1] = "" end
+  for k, p in ipairs(parts) do dq[#dq + 1] = "\1" .. kind .. " " .. dSerial .. " " .. k .. "/" .. #parts .. " " .. p end
+  while #dq > 80 do table.remove(dq, 1) end   -- a flood keeps the newest
+end
+local function shortPath(s) return (s:gsub("Interface[/\\]AddOns[/\\]", ""):gsub('%[string "@?(.-)"%]', "%1")) end
+local function sendBug(err)
+  if type(err) ~= "table" or locked(err.message) then return end
+  local id = tostring(err)
+  if dSent[id] and GetTime() - dSent[id] < 30 then return end
+  dSent[id] = GetTime()
+  local text = "x" .. tostring(err.counter or 1) .. " " .. shortPath(plain(err.message)):sub(1, 300)
+  if type(err.stack) == "string" and not locked(err.stack) then
+    local lines = 0
+    for l in err.stack:gmatch("[^\n]+") do
+      l = shortPath(plain(l)):gsub("^%s+", "")
+      if l ~= "" and not l:find("BugGrabber", 1, true) then text = text .. " >> " .. l:sub(1, 120); lines = lines + 1 end
+      if lines >= 4 then break end
+    end
+  end
+  sendDebug("BUG", text:sub(1, 700))
+end
+local function onBug(_, tableId)
+  local BG = rawget(_G, "BugGrabber")
+  if not (BG and BG.GetErrorByID) then return end
+  local ok, err = pcall(BG.GetErrorByID, BG, tableId)
+  if ok then pcall(sendBug, err) end
+end
+if EventRegistry and EventRegistry.RegisterCallback then EventRegistry:RegisterCallback("BugGrabber.BugGrabbed", onBug, dq) end
+
+local TESTTAB, hooked = "Oma testing", {}
+local function onTest(frame, text)
+  if locked(text) or type(text) ~= "string" then return end
+  local id = frame.GetID and frame:GetID()
+  if not (id and GetChatWindowInfo and GetChatWindowInfo(id) == TESTTAB) then return end   -- the tab was renamed
+  pcall(sendDebug, "TEST", plain(text):sub(1, 1000))
+end
+local function hookTestTab()
+  for i = 1, (NUM_CHAT_WINDOWS or 10) do
+    local frame = _G["ChatFrame" .. i]
+    if frame and not hooked[frame] and GetChatWindowInfo(i) == TESTTAB then hooked[frame] = true; hooksecurefunc(frame, "AddMessage", onTest) end
+  end
+end
+local dbg = CreateFrame("Frame")
+dbg:RegisterEvent("PLAYER_ENTERING_WORLD"); dbg:RegisterEvent("UPDATE_CHAT_WINDOWS")
+dbg:SetScript("OnEvent", function(_, e)
+  pcall(hookTestTab)
+  if e == "PLAYER_ENTERING_WORLD" and not dbg.caught then   -- errors from before OmaChat loaded, this session
+    dbg.caught = true
+    local BG = rawget(_G, "BugGrabber")
+    local ok, db = pcall(function() return BG and BG.GetDB and BG:GetDB() end)
+    local session = BG and BG.GetSessionId and BG:GetSessionId()
+    if ok and type(db) == "table" then for _, err in ipairs(db) do if err.session == session then pcall(sendBug, err) end end end
+  end
+end)
+dbg:SetScript("OnUpdate", function()
+  local now = GetTime()
+  if #dq > 0 and now - dqAt >= 0.3 then dqAt = now; push(table.remove(dq, 1)) end
+end)
+local function bugTest()
+  for i = 1, (NUM_CHAT_WINDOWS or 10) do
+    if GetChatWindowInfo(i) == TESTTAB then _G["ChatFrame" .. i]:AddMessage("OmaChat: bugtest, a deliberate error follows") end
+  end
+  C_Timer.After(0, function() error("OmaChat bugtest: deliberate test error, ignore it") end)
+end
+
 -- ---------- /omachat ramp: a 15 s colour test for a thinner strip (2026-11-11) ----------
 -- Three 1-pixel rows at the bottom-left edge, each 256 pixels long: row 1 red 0..255, row 2 green, row 3 blue, one
 -- level per pixel. A screen capture then shows whether every level arrives exactly (needed for 8 bits per channel).
 local ramp
 SLASH_OMACHAT1 = "/omachat"
 SlashCmdList.OMACHAT = function(m)
+  if (m or ""):lower() == "bugtest" then return bugTest() end
   if (m or ""):lower() ~= "ramp" then print("|cffb48cffOmaChat:|r /omachat ramp  shows a 15 s colour test at the bottom-left"); return end
   if not ramp then
     ramp = CreateFrame("Frame", nil, UIParent); ramp:SetFrameStrata("TOOLTIP"); ramp:SetFrameLevel(10001)
@@ -352,3 +445,32 @@ SlashCmdList.OMACHAT = function(m)
   print("|cffb48cffOmaChat:|r colour test on for 15 s (the chat strip is paused)")
   C_Timer.After(15, function() ramp:Hide(); strip:Show() end)
 end
+
+-- ---------- The chat window's place (sheet omashu/wow/60, option 1, approved 2026-11-29) ----------
+-- Chat sits in the bottom-left as one column with Polestar's guide window: the same left and right edges (x 51 and
+-- 457 on the 1920 x 1080 TV) and 18 px off the bottom, which keeps it clear of the pixel strip above (the strip is the
+-- bottom pixel row, about 105 px wide, and always draws on top). Measured on the TV, not guessed: the edit box's
+-- border is what the eye reads as the chat's edge, so that is what's placed. Numbers are TV pixels, scaled for any
+-- other screen height. Edit Mode puts the chat back where it keeps it on every load, so this runs after it.
+local CHAT_L, CHAT_R, CHAT_B, TV_H = 51, 457, 18, 1080
+local function placeChat()
+  local f, eb = ChatFrame1, ChatFrame1EditBox
+  if not (f and eb and f:GetLeft() and eb:GetLeft()) then return end
+  local _, ph = GetPhysicalScreenSize()
+  local k = ph / TV_H                                     -- TV pixels to this screen's pixels
+  local function px(v, fr) return v * fr:GetEffectiveScale() * ph / 768 end     -- frame units to screen pixels
+  local function un(p, fr) return p * 768 / ph / fr:GetEffectiveScale() end     -- screen pixels to frame units
+  local wantW = (CHAT_R - CHAT_L) * k
+  f:SetWidth(f:GetWidth() + un(wantW - px(eb:GetWidth(), eb), f))   -- the edit box spans the chat's width
+  local dx = CHAT_L * k - px(eb:GetLeft(), eb)
+  local dy = CHAT_B * k - px(eb:GetBottom(), eb)
+  local l, b = f:GetLeft(), f:GetBottom()
+  f:ClearAllPoints()
+  f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l + un(dx, f), b + un(dy, f))
+end
+local cp = CreateFrame("Frame")
+cp:RegisterEvent("PLAYER_ENTERING_WORLD"); cp:RegisterEvent("DISPLAY_SIZE_CHANGED"); cp:RegisterEvent("UI_SCALE_CHANGED")
+pcall(cp.RegisterEvent, cp, "EDIT_MODE_LAYOUTS_UPDATED")
+cp:SetScript("OnEvent", function()   -- twice: the second pass settles anything the first moved
+  C_Timer.After(0.5, function() pcall(placeChat) end); C_Timer.After(1.5, function() pcall(placeChat) end)
+end)

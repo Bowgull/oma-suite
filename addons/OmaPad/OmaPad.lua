@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 5 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 15 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -53,7 +53,44 @@ MACROS_BY_CLASS.WARLOCK = {                    -- Joshua's two demon buttons (hi
 local MASTERCRAFT_MACRO = { 'Mastercraft', '/mc', 'Trade_BlackSmithing' }
 -- all of Polestar (guide window, arrow, map pins) off and back on: its own hide switch (Joshua: the arrow stayed)
 local POLESTAR_MACRO = { 'Polestar', '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'INV_Misc_Map_01' }
-MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO }
+-- Weapon stone (Joshua 2026-12-08: "I would love the stone... for it to understand which stone is in my bag"): the best
+-- stone in the bags that fits the main-hand weapon (sharpening stones for blades and axes, weightstones for maces and
+-- staves) and that he is high enough to use, put straight on the main hand (/use 16). Rebuilt whenever the bags change.
+local SHARP_STONES = { 12404, 7964, 2871, 2863, 2862 }   -- Dense, Solid, Heavy, Coarse, Rough Sharpening Stone
+local WEIGHT_STONES = { 12643, 7965, 3241, 3240, 3239 }  -- Dense, Solid, Heavy, Coarse, Rough Weightstone
+local function stoneBody()
+  local w = GetInventoryItemID and GetInventoryItemID('player', 16)
+  local blunt = false
+  if w and C_Item and C_Item.GetItemInfoInstant then
+    local _, _, _, _, _, classID, subID = C_Item.GetItemInfoInstant(w)
+    blunt = classID == 2 and (subID == 4 or subID == 5 or subID == 10)   -- one- and two-handed maces, staves
+  end
+  local have = C_Item and C_Item.GetItemCount or GetItemCount
+  local usable = C_Item and C_Item.IsUsableItem or IsUsableItem
+  for _, id in ipairs(blunt and WEIGHT_STONES or SHARP_STONES) do
+    if have(id) > 0 and (not usable or usable(id)) then return '#showtooltip item:' .. id .. '\n/use item:' .. id .. '\n/use 16' end
+  end
+  return '/run print("|cffe8c860Omashu:|r no ' .. (blunt and 'weightstone' or 'sharpening stone') .. ' for this weapon in your bags")'
+end
+local STONE_MACRO = { 'Stone', function() return stoneBody() end, 'INV_MISC_QUESTIONMARK' }   -- the icon follows #showtooltip
+-- Camp (Joshua 2026-12-08: "can you make it just put it underneath my feet?"): each camp item goes down where he stands
+-- ([@player] answers a place-it-on-the-ground cursor; items without one ignore it), so nothing to aim with the pad.
+local function campBody(ids, what)
+  local have = C_Item and C_Item.GetItemCount or GetItemCount
+  for _, id in ipairs(ids) do
+    if have(id) > 0 then return '#showtooltip item:' .. id .. '\n/use [@player] item:' .. id end
+  end
+  return '/run print("|cffe8c860Omashu:|r no ' .. what .. ' in your bags")'
+end
+local function campMacro(name, ids, what) return { name, function() return campBody(ids, what) end, 'INV_MISC_QUESTIONMARK' } end
+local CAMP_MACROS = {
+  campMacro('Sleep', { 211527 }, 'sleeping bag'),       -- Cozy Sleeping Bag: rested XP bonus, 1 h cooldown
+  campMacro('Campfire', { 279981 }, 'campfire kit'),    -- Basic Campfire Kit (Cooking)
+  campMacro('Candle', { 279962 }, 'incense candle'),    -- Incense Candle (Herbalism): Intellect for the camp
+  campMacro('Chair', { 279979 }, 'camp chair'),         -- Camp Chair (Skinning): 2% crit for the camp
+}
+MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO, STONE_MACRO,
+  CAMP_MACROS[1], CAMP_MACROS[2], CAMP_MACROS[3], CAMP_MACROS[4] }
 local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO, SCENIC_MACRO } end
 -- the warlock's retired macros (character macros, so only ever on the warlock)
 local OLD_MACROS = { WARLOCK = { 'Bolt', 'PetGo', 'PetBack', 'PetMove', 'PetOne', 'PetTwo', 'Stone', 'Drink',
@@ -65,6 +102,7 @@ local POTIONS = { 13446, 3928, 1710, 929, 858, 118 }               -- Major .. M
 -- throw (their ids not known yet: add them when seen in game). Icy Veins: grenades are "incredibly potent" for paladins.
 local BOMBS = { 10646, 15993, 16005, 10562, 18641, 10507, 4394, 4390, 4380, 6714, 4374, 4370, 4365, 4360, 4358 }
 local STONES = { 9421, 5510, 5509, 5511, 5512 }                    -- Major .. Minor Healthstone, best first
+local ELIXIRS = { 9206, 3391, 2454 }                                  -- Giants, Ogre's Strength, Minor Strength, best first
 local WATERS = { 8766, 1645, 1708, 1205, 1179, 159 }                -- vendor water, best first
 local FOODS  = { 8948, 4608, 4607, 4606, 4605, 4604 }               -- vendor mushrooms (Undercity), best first
 
@@ -148,60 +186,69 @@ LAYOUTS.WARLOCK = {
 -- Righteousness drops to down (the Unsealed Wrath swap at 40). The same for Holy Light (LT X -> LT Y at 20).
 -- Racials are listed for both paladin races, so the button is right whichever one he plays.
 LAYOUTS.PALADIN = {
-  -- v4 (Joshua 2026-11-27, Undead Horde paladin, mockup omashu/pad/23): each trigger is one job. RT is the whole attack:
-  -- seal and Judgement side by side ("I hate having to press up for the seal I'm using to judge off a right trigger"),
-  -- the strikes, and Hammer of Justice, which starts the double-damage Judgement of Command. LT gets you out of trouble.
-  -- The D-pad alone is upkeep. No seal he doesn't use on the attack section: Crusader (bosses only) goes to set 2.
-  -- RT + face: the attack
-  { 1, 'RT', X, 'spell', 'Judgement' },                                    -- 4: on cooldown, off the global cooldown
-  { 1, 'RT', Y, 'spell', { 'Seal of Command', 'Seal of Righteousness' } }, -- main seal: Command from 22
-  { 1, 'RT', B, 'spell', 'Holy Strike' },                                  -- 6
-  { 1, 'RT', A, 'spell', 'Exorcism' },                                     -- 20: undead and demons, a 30 yd pull
-  -- RT + D-pad: the rest of the attack
-  { 1, 'RT', U, 'spell', 'Hammer of Justice' },                            -- 8: stun, then Judge Command for double
-  { 1, 'RT', R, 'spell', 'Seal of Righteousness' },                        -- the second seal for Unsealed Wrath's swap (40); fills once Command is known
-  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 20: 3+ mobs
-  { 1, 'RT', D, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
-  -- LT + face: heal and protect
-  { 1, 'LT', X, 'spell', { 'Flash of Light', 'Holy Light' } },             -- Holy Light until 20
-  { 1, 'LT', Y, 'spell', 'Holy Light' },                                   -- fills at 20
-  { 1, 'LT', B, 'spell', 'Repentance' },                                   -- talent, 33
-  { 1, 'LT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },       -- Protection from 6 (6 s immunity), Shield from 34
-  -- LT + D-pad: escape
-  { 1, 'LT', U, 'spell', { 'Cannibalize', 'Perception' } },                -- racial: 35% health and mana
-  { 1, 'LT', R, 'spell', 'Lay on Hands' },                                 -- 10
-  { 1, 'LT', L, 'spell', 'Blessing of Freedom' },                          -- 18
-  { 1, 'LT', D, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },  -- racial: after the fear lands
-  -- bare D-pad: upkeep
-  { 1, 'none', U, 'spell', { 'Blessing of Kings', 'Blessing of Might' } }, -- Kings from 20
-  { 1, 'none', R, 'item', POTIONS },                                       -- best healing potion in the bags
-  { 1, 'none', L, 'item', BANDAGES },                                      -- best bandage in the bags
-  { 1, 'none', D, 'item', BOMBS },                                         -- best throwable in the bags
-  -- LT + RT: out of the fight
-  { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone
+  -- v15 (same day, Joshua: "It is nice to use Seal of the Crusader when it comes to PvP... I just don't think I'd ever go
+  -- to set 2"): Crusader on RT + right until Holy Shock arrives, then it moves to set 2 by itself.
+  -- v14 (Joshua 2026-12-08, level 24 Undead Shockadin, Whiter's leveling build; world PvP while questing). One place,
+  -- one job: RT = fight, LT = heal (and recover between pulls: "I've really just been healing myself and then drinking"),
+  -- LT+RT face = "oh no", LT+RT D-pad = between fights, bare D-pad = blessings and the view ("Giving people either
+  -- Kings, Wisdom or Might is really important... it's really polite"; Scenic: "something I use so often").
+  -- The shotgun is RT A then RT X: stun, then Judgement of Command for double damage. History: v4-v7 in git.
+  -- RT + face: the shotgun
+  { 1, 'RT', A, 'spell', 'Hammer of Justice' },                            -- stun first...
+  { 1, 'RT', X, 'spell', 'Judgement' },                                    -- ...then Judge Command for double damage
+  { 1, 'RT', Y, 'spell', { 'Seal of Command', 'Seal of Righteousness' } }, -- main seal
+  { 1, 'RT', B, 'spell', 'Holy Strike' },
+  -- RT + D-pad: the rest of the fight
+  { 1, 'RT', U, 'spell', 'Exorcism' },                                     -- undead and demons, a 30 yd pull
+  { 1, 'RT', R, 'spell', { 'Holy Shock', 'Seal of the Crusader' } },      -- v15: Crusader until Holy Shock (43-47) takes the spot
+  { 1, 'RT', L, 'spell', 'Consecration' },                                 -- 2+ mobs
+  { 1, 'RT', D, 'spell', 'Seal of Justice' },                              -- world PvP: stops runners
+  -- LT + face: heal
+  { 1, 'LT', A, 'spell', 'Lay on Hands' },
+  { 1, 'LT', X, 'spell', { 'Flash of Light', 'Holy Light' } },
+  { 1, 'LT', Y, 'spell', 'Holy Light' },
+  { 1, 'LT', B, 'spell', { 'Cleanse', 'Purify' } },                        -- poisons and diseases; Cleanse from 42
+  -- LT + D-pad: recover
+  { 1, 'LT', U, 'item', POTIONS },                                         -- best healing potion (fills when he has one)
+  { 1, 'LT', R, 'drink', WATERS },
+  { 1, 'LT', L, 'spell', { 'Cannibalize', 'Perception' } },                -- racial: health and mana from a corpse
+  { 1, 'LT', D, 'food', FOODS },                                           -- Well Fed food first (+5% kill XP)
+  -- LT + RT + face: oh no
+  { 1, 'LTRT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },     -- Shield from 34
+  { 1, 'LTRT', X, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },-- racial: breaks fear, charm, sleep
+  { 1, 'LTRT', Y, 'spell', 'Blessing of Protection' },                     -- on yourself or a friend (you can't attack under it)
+  { 1, 'LTRT', B, 'spell', 'Blessing of Freedom' },                        -- snares and roots
+  -- LT + RT + D-pad: between fights
+  { 1, 'LTRT', U, 'macro', 'Stone' },                                      -- the right weapon stone, straight onto the weapon
   { 1, 'LTRT', R, 'macro', 'Polestar' },                                   -- guide on/off
-  { 1, 'LTRT', L, 'macro', 'Mastercraft' },                                -- professions window
-  { 1, 'LTRT', D, 'macro', 'Scenic' },                                     -- v5 (Joshua 2026-11-28 "Down is great"): scenic mode, sheet 33
-  { 1, 'LTRT', X, 'food', FOODS },                                         -- +5% kill XP (Well Fed)
-  { 1, 'LTRT', Y, 'drink', WATERS },
-  { 1, 'LTRT', B, 'spell', { 'Retribution Aura', 'Devotion Aura' } },      -- the aura
-  -- SET 2 (LB+RB, D-pad right): travel and utility, same places as before.
+  { 1, 'LTRT', L, 'item', ELIXIRS },                                       -- best strength elixir in the bags
+  { 1, 'LTRT', D, 'macro', 'Sleep' },                                      -- Cozy Sleeping Bag, dropped at his feet
+  -- bare D-pad: blessings (target a passer-by and tap; no target = yourself) and the view
+  { 1, 'none', U, 'spell', 'Blessing of Kings' },
+  { 1, 'none', R, 'spell', 'Blessing of Might' },
+  { 1, 'none', L, 'spell', 'Blessing of Wisdom' },
+  { 1, 'none', D, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33
+  -- SET 2 (LB+RB, D-pad right): town, travel, camp and the rare ones.
   { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40)
-  { 2, 'none', R, 'spell', 'Redemption' },                                 -- 12
+  { 2, 'none', R, 'spell', 'Redemption' },
   { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
-  { 2, 'LT', X, 'spell', 'Blessing of Wisdom' },                           -- 14
-  { 2, 'LT', Y, 'spell', 'Blessing of Protection' },                       -- 10
-  { 2, 'LT', B, 'spell', { 'Cleanse', 'Purify' } },                        -- Cleanse from 42
-  { 2, 'LT', A, 'spell', 'Turn Undead' },                                  -- 24
-  { 2, 'RT', L, 'spell', 'Concentration Aura' },                           -- 22
+  { 2, 'LT', A, 'item', 6948 },                                            -- Hearthstone
+  { 2, 'LT', X, 'spell', 'Seal of the Crusader' },                         -- fills only once Holy Shock has RT + right (rule 5: no doubles)
+  { 2, 'LT', B, 'macro', 'Mastercraft' },                                  -- professions window
+  { 2, 'LT', L, 'spell', 'Turn Undead' },                                  -- 24
+  { 2, 'RT', X, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
+  { 2, 'RT', Y, 'spell', 'Repentance' },                                   -- not in Whiter's build; fills if he ever takes it
+  { 2, 'RT', B, 'spell', 'Righteous Fury' },                               -- tanking only
+  { 2, 'RT', A, 'spell', 'Seal of Fury' },                                 -- tanking only
+  { 2, 'RT', L, 'spell', 'Concentration Aura' },
   { 2, 'RT', U, 'spell', 'Shadow Resistance Aura' },                       -- 28
   { 2, 'RT', R, 'spell', 'Frost Resistance Aura' },                        -- 32
   { 2, 'RT', D, 'spell', 'Fire Resistance Aura' },                         -- 36
-  { 2, 'LTRT', X, 'spell', 'Righteous Fury' },                             -- tanking only
-  { 2, 'LTRT', Y, 'spell', 'Seal of Fury' },                               -- tanking only
-  { 2, 'LTRT', B, 'spell', 'Seal of the Crusader' },                       -- bosses and elites only (sources disagree on normal mobs)
-  { 2, 'LTRT', A, 'spell', 'Find Herbs' },                                 -- Herbalism (was Smelting: Bujuju mines)
+  { 2, 'LTRT', X, 'macro', 'Campfire' },                                   -- camp, each dropped at his feet
+  { 2, 'LTRT', Y, 'macro', 'Candle' },
+  { 2, 'LTRT', B, 'macro', 'Chair' },
+  { 2, 'LTRT', A, 'spell', 'Find Herbs' },
   { 2, 'LTRT', D, 'spell', 'First Aid' },
   { 2, 'LTRT', R, 'spell', 'Cooking' },
   { 2, 'LTRT', L, 'spell', 'Fishing' },
@@ -322,7 +369,12 @@ local function sigOf(slot)
   if not HasAction(slot) then return nil end
   local ty, id = GetActionInfo(slot)
   if ty == 'spell' then return 'spell:' .. tostring(spellName(id)) end
-  if ty == 'macro' then return 'macro:' .. tostring((GetMacroInfo(id))) end
+  -- A macro that shows an item (#showtooltip item:...) reports that item's id here, not its macro index (seen 2026-12-08:
+  -- Stone, Sleep and Chair read as macro:nil). The button's own text is the macro's name in that case.
+  if ty == 'macro' then
+    local n = GetMacroInfo(id); if (not n or n == '') and GetActionText then n = GetActionText(slot) end
+    return 'macro:' .. tostring(n)
+  end
   if ty == 'item' then return 'item:' .. tostring(id) end
   return tostring(ty) .. ':' .. tostring(id)
 end
@@ -1001,9 +1053,9 @@ local SIMS = {
       { 20, { 'Blessing of Wisdom', 'Retribution Aura', 'Blessing of Freedom', 'Consecration', 'Exorcism', 'Flash of Light',
               'Blessing of Kings', 'Seal of Command' } },
       { 34, { 'Repentance', 'Divine Shield', 'Turn Undead', 'Divine Intervention', 'Concentration Aura' } },
-      { 44, { 'Summon Warhorse', 'Cleanse', 'Hammer of Wrath' } },
+      { 44, { 'Summon Warhorse', 'Cleanse', 'Hammer of Wrath', 'Holy Shock' } },
     },
-    once = { 'Seal of Righteousness', 'Seal of Command', 'Holy Light', 'Flash of Light' },
+    once = { 'Seal of Command', 'Holy Light', 'Flash of Light', 'Holy Shock' },   -- v10: Righteousness leaves the pad once Command is known
     never = {},
     ownSlot = {},
   },
@@ -1249,7 +1301,12 @@ local PX = 1080 / 768
 -- 2026-11-27 (Joshua: the bags look small with space to spare): bags 79%, filling the column from just right of the
 -- auction window's tab icons (they end at ~1430 px) to 10 px from the screen's right edge (1440-1910 = 470 px; the bag
 -- window is ~595 px wide unscaled). The item tooltip goes under them, right edges level (placeTips).
-local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 113, 0.79 }, tip = 0.90, tipAt = { 1433, 480 } }
+-- 2026-11-28 (Joshua: tooltips over the auction window, "we have some extra space down in the bottom right corner";
+-- "most readable at the distance that I'm at"). Measured on his screen: tooltip capitals ~10 px = ~10 arcmin at 7 ft
+-- on the 55" TV (ergonomic minimum 16), so tooltips must not shrink much; bag icons read fine smaller. Bags 79% -> 70%
+-- (top kept at y 12: anchor 113 -> 101), a stack that still doesn't fit shrinks to at most 90% of its size (tipMin),
+-- the bottom stops 8 px above the XP bar (1056), and the compare gap is 6 px (was 12; Blizzard's own is ~2-4).
+local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 101, 0.70 }, tip = 0.90, tipMin = 0.81, tipAt = { 1433, 480 }, bottom = 1048, gap = 6 }
 local ahLayoutOn, saved = false, {}
 local TIPS = {}   -- the tooltip frames we move (filled as they're hooked)
 -- TV pixels -> a frame's own SetPoint units at scale s (also right when the game's UI scale is not 1)
@@ -1335,6 +1392,7 @@ local function twoHander(t)
   local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
   return loc == 'INVTYPE_2HWEAPON'
 end
+local lastFit = ''   -- what the AH fit check last saw (the tip probe records it)
 local function placeTips(quick)   -- quick: at the moment the game shows it, sizes may still be the last item's: decide nothing new
   local x, y, limit, s = AHL.tipAt[1], AHL.tipAt[2], 1910, AHL.tip
   local panel = panelOn and openPanel()
@@ -1363,12 +1421,42 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       x, y = sp.x or bLeft, bBottom + 34   -- (the bag window's footer hangs ~26 px below its edge)
       -- No room under the bags for the whole stack (tall bags, a two-hander's Equipped boxes; Joshua 2026-11-27 at the
       -- game's own auction window): the stack goes left of the bag window instead, tops level, growing left.
-      local tall, ue = 0, UIParent:GetEffectiveScale()
-      for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n)
-        if t and t:IsShown() and t.GetHeight then tall = tall + (t:GetHeight() or 0) * s * PX * ue + 40 end
+      -- The stack's height at scale 1 (boxes) plus its fixed gaps (the Equipped tab, the gap between boxes). If it
+      -- doesn't fit above the XP bar at full size, it shrinks just enough, down to tipMin; past that it goes left.
+      if not quick then
+        -- 2026-11-28 (Joshua: "some work and some do not ... the math is incorrect somewhere"): only boxes really on
+        -- screen count (visible, not faded), the auction house's own tooltip before the bags' one, and one bad reading
+        -- never decides: the AH redraws ~5 times a second and can show a compare box for an instant. Two readings
+        -- in a row that don't fit send it left; three that fit bring it back under the bags.
+        local ue, boxes, fixed, item = UIParent:GetEffectiveScale(), 0, 0, nil
+        local function seen(t) return t and t.IsVisible and t:IsVisible() and t.GetHeight and (t:GetHeight() or 0) > 1 and (not t.GetAlpha or t:GetAlpha() > 0.05) end
+        for _, n in ipairs({ 'GameTooltip', 'NotGameTooltipKroGamepadBags' }) do
+          local t = rawget(_G, n); if seen(t) then item = t; boxes = boxes + t:GetHeight() * ue * PX; break end
+        end
+        local only1 = twoHander(item)
+        for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+          local t = rawget(_G, n)
+          if seen(t) and not (only1 and n == 'ShoppingTooltip2') then
+            boxes = boxes + t:GetHeight() * ue * PX; fixed = fixed + tabPx(t) + AHL.gap
+          end
+        end
+        local fit = boxes > 0 and (AHL.bottom - y - fixed) / boxes or s
+        if fit < AHL.tipMin then
+          sp.bad = (sp.bad or 0) + 1; sp.good = 0
+          if sp.bad >= 2 then sp.left = true end
+        else
+          sp.good = (sp.good or 0) + 1; sp.bad = 0
+          if sp.left and sp.good >= 3 then sp.left = false end
+          if fit < s then sp.s = math.min(sp.s or s, fit) end
+        end
+        local hs = {}
+        for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+          local t = rawget(_G, n); hs[#hs + 1] = n:sub(1, 8) .. '=' .. ((t and t:IsShown() and t.GetHeight) and string.format('%d', (t:GetHeight() or 0) * ue * PX) or 'off')
+        end
+        local _, bTop2 = px(bags)
+        lastFit = string.format('FIT bags %d-%d y=%d boxes=%d fixed=%d fit=%.2f left=%s s=%s | %s', bTop2 or -1, bBottom or -1, y, boxes, fixed, fit, tostring(sp.left), tostring(sp.s), table.concat(hs, ' '))
       end
-      if not quick and y + tall > 1070 then sp.left = true end
+      s = sp.s or s
       if sp.left then
         local _, bTop = px(bags)
         side, x, y = 'RIGHT', bLeft - 8, bTop
@@ -1405,17 +1493,19 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
     end
   end
   if prev then
-    under(main, prev, U(12, main:GetScale()), side)
+    under(main, prev, U(ahLayoutOn and AHL.gap or 12, main:GetScale()), side)
     -- still runs off the bottom: the item goes left of the Equipped box, tops level (Joshua: "options 2 and 3").
     -- Worked out from the heights, not read back from the screen: a frame just moved still reports its old spot.
     local sp, ue = ahLayoutOn and spotFor(), UIParent:GetEffectiveScale()
     if sp and not quick and not sp.left and not sp.beside then
       local h = function(t) return (t:GetHeight() or 0) * t:GetScale() * ue * PX end
-      local bottom = y + h(main) + 12
+      local bottom = y + h(main) + AHL.gap
       for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n); if t and t:IsShown() then bottom = bottom + tabPx(t) + h(t) end
+        local t = rawget(_G, n)
+        if t and t.IsVisible and t:IsVisible() and (t:GetHeight() or 0) > 1 and not (only1 and n == 'ShoppingTooltip2') then bottom = bottom + tabPx(t) + h(t) end
       end
-      if bottom > 1070 then sp.beside = true end
+      if bottom > AHL.bottom + 2 then sp.besideBad = (sp.besideBad or 0) + 1 else sp.besideBad = 0 end   -- two readings in a row, as above
+      if (sp.besideBad or 0) >= 2 then sp.beside = true end
     end
     if sp and sp.beside and not sp.left then
       local first = rawget(_G, 'ShoppingTooltip1')
@@ -1625,6 +1715,7 @@ local last = {}
 probeDrv:SetScript('OnUpdate', function()
   if not Probe.on then return end
   if GetTime() > Probe.stop then Probe.on = false; OmaPadDB.tipProbe = Probe.rows; say('tip probe: done, ' .. #Probe.rows .. ' lines; /reload to save'); return end
+  if lastFit ~= last.fit then last.fit = lastFit; rec(lastFit) end
   for _, n in ipairs(PROBE_TIPS) do
     local t = rawget(_G, n)
     if t then
@@ -1704,7 +1795,12 @@ local function scenicApply(a)
   local ui, mm = rawget(_G, 'UIParent'), rawget(_G, 'MinimapCluster')
   if ui and ui.SetAlpha then ui:SetAlpha(a) end
   leftovers(a)
+  if Scenic.models then Scenic.models(a) end
   if mm and mm.SetIgnoreParentAlpha then mm:SetIgnoreParentAlpha(Scenic.on or a < 1) end
+  -- OmaChat's strip (a few dark pixels in the corner) is how the phone reads chat: it must not fade with the rest
+  -- (Joshua 2026-11-28: "I can't find what people are saying"; the strip went dark every time scenic was on)
+  local st = rawget(_G, 'OmashuStrip')
+  if st and st.SetIgnoreParentAlpha then st:SetIgnoreParentAlpha(Scenic.on or a < 1) end
 end
 -- frame times around a switch: /omapad scenicprobe on (prints worst and average after each switch)
 local function probe(on)
@@ -1748,6 +1844,41 @@ function leftovers(a)
     end
   end
 end
+-- Polestar's target list (PolestarTargetRowN, on UIParent) draws each NPC as a 3D PlayerModel, and a model only
+-- follows its own alpha, not UIParent's: the faces stayed in scenic (Joshua 2026-11-28: "the pictures of the actual
+-- NPCs are still showing through"). While scenic is on each model gets its own alpha times the fade; Polestar's own
+-- SetAlpha (0.45 for a greyed row) is remembered and put back when scenic ends.
+local own = {}
+local function models(a)
+  for i = 1, 60 do
+    local r = rawget(_G, 'PolestarTargetRow' .. i)
+    if not r then break end
+    local m = type(r.Model) == 'table' and r.Model
+    if m and m.SetAlpha then
+      pcall(function()
+        if a < 1 and own[m] == nil then
+          own[m] = m.GetAlpha and m:GetAlpha() or 1
+          if not Scenic.mhook then Scenic.mhook = {} end
+          if not Scenic.mhook[m] and hooksecurefunc then
+            Scenic.mhook[m] = true
+            hooksecurefunc(m, 'SetAlpha', function(self, v)
+              if Scenic.setting or own[self] == nil then return end
+              own[self] = v; Scenic.setting = true; self:SetAlpha(v * Scenic.a); Scenic.setting = false
+            end)
+          end
+        end
+        if own[m] ~= nil then
+          Scenic.setting = true; m:SetAlpha(own[m] * a); Scenic.setting = false
+          if a >= 1 then own[m] = nil end
+        end
+        -- the frame's alpha doesn't reach the 3D drawing itself (seen 2026-11-28: faces stayed, names faded);
+        -- SetModelAlpha does. Polestar never sets it, so 1 is its own value.
+        if m.SetModelAlpha then m:SetModelAlpha(a) end
+      end)
+    end
+  end
+end
+Scenic.models = models
 function Scenic.set(on)
   if on == Scenic.on then return end
   Scenic.on = on

@@ -172,34 +172,33 @@ tests['paladin: level 6 fills the pull, the seal and Holy Light once'] = functio
   learn({ 'Seal of Righteousness', 'Holy Light', 'Devotion Aura', 'Judgement', 'Blessing of Might', 'Holy Strike',
           'Seal of the Crusader', 'Divine Protection', 'Will to Survive', 'Perception' })
   pad()
-  -- v4 (2026-11-27): RT is the whole attack, seal beside Judgement; Crusader on set 2
+  -- v8 (2026-12-08): RT fight, LT heal, LT+RT survive, bare D-pad blessings; Crusader on LT+RT right (bosses)
   eq(spellOn(1, 'RT', X), 'Judgement'); eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
-  eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), nil, 'no second Righteousness yet')
-  eq(spellOn(2, 'LTRT', B), 'Seal of the Crusader', 'Crusader off the attack section')
+  eq(spellOn(1, 'RT', B), 'Holy Strike'); eq(spellOn(1, 'RT', R), 'Seal of the Crusader', 'Crusader beside the fight until Holy Shock')
+  eq(spellOn(1, 'RT', R), 'Seal of the Crusader', 'Crusader on RT right until Holy Shock'); eq(spellOn(2, 'LT', X), nil, 'not doubled on set 2')
   eq(spellOn(1, 'LT', X), 'Holy Light'); eq(spellOn(1, 'LT', Y), nil, 'no second Holy Light yet')
-  eq(spellOn(1, 'LT', A), 'Divine Protection')
-  eq(spellOn(1, 'LT', D), 'Will to Survive', 'racial on LT (getting out of trouble)')
-  eq(spellOn(1, 'LT', U), 'Perception')
-  eq(spellOn(1, 'LTRT', B), 'Devotion Aura'); eq(spellOn(1, 'none', U), 'Blessing of Might', 'blessing on the bare D-pad')
+  eq(spellOn(1, 'LTRT', A), 'Divine Protection')
+  eq(spellOn(1, 'LTRT', X), 'Will to Survive', 'racial on the survive trigger')
+  eq(spellOn(1, 'LT', L), 'Perception', 'racial on the recover D-pad')
+  eq(spellOn(1, 'none', D), nil, 'no aura button (Scenic is a macro there)'); eq(spellOn(1, 'none', R), 'Blessing of Might', 'Might on the bare D-pad')
   ok(GetMacroIndexByName('Meters') > 0, 'Meters macro made')
   eq(GetMacroIndexByName('PetFight'), 0, 'no demon macros on a paladin'); eq(GetMacroIndexByName('PetHome'), 0)
 end
 
-tests['paladin v2: First Aid, Cooking, Fishing and the best bandage on set 2 LT+RT'] = function()
+tests['paladin v14: First Aid, Cooking, Fishing on set 2 LT+RT; no bandage button'] = function()
   load('PALADIN', 'Pally', {}, nil)
   W.bags[3530] = 5; W.bags[6450] = 3                                -- wool, silk bandages
   learn({ 'First Aid', 'Cooking', 'Fishing', 'Holy Light' }); pad()
   eq(spellOn(2, 'LTRT', D), 'First Aid'); eq(spellOn(2, 'LTRT', R), 'Cooking'); eq(spellOn(2, 'LTRT', L), 'Fishing')
-  local a = W.slots[slotOf(1, 'none', L)]
-  ok(a and a[1] == 'item' and a[2] == 6450, 'silk bandage (the best) on the bare D-pad left (v4)')
-  eq(OmaPadCharDB.layoutV, 5, 'paladin layout v5')
+  for s = 181, 264 do local a = W.slots[s]; ok(not (a and a[1] == 'item' and (a[2] == 6450 or a[2] == 3530)), 'no bandage button (Joshua heals and drinks)') end
+  eq(OmaPadCharDB.layoutV, 15, 'paladin layout v15')
 end
 
-tests['paladin v3: Mastercraft and Polestar on/off on set 1 LT+RT left and right'] = function()
+tests['paladin v14: Mastercraft on set 2 LT B, Polestar on/off on set 1 LT+RT right'] = function()
   load('PALADIN', 'Pally', {}, nil)
   learn({ 'Holy Light', 'Find Minerals', 'Blacksmithing' }); pad()
   local function macroOn(set, mod, b) local a = W.slots[slotOf(set, mod, b)]; return a and a[1] == 'macro' and W.macros[a[2]] and W.macros[a[2]].name end
-  eq(macroOn(1, 'LTRT', L), 'Mastercraft'); eq(macroOn(1, 'LTRT', R), 'Polestar')
+  eq(macroOn(2, 'LT', B), 'Mastercraft'); eq(macroOn(1, 'LTRT', R), 'Polestar')
   local body; for _, m in pairs(W.macros) do if m.name == 'Polestar' then body = m.body end end
   ok(body == '/run if Polestar and Polestar.ToggleHidden then Polestar.ToggleHidden() end', 'hides and shows all of Polestar')
   local mc; for _, m in pairs(W.macros) do if m.name == 'Mastercraft' then mc = m.body end end
@@ -232,9 +231,9 @@ tests['new character: the game\'s own starting buttons are laid out by the add-o
   W.slots[slotOf(1, 'none', D)] = { 'spell', spellId('Perception') }
   pad()
   eq(spellOn(1, 'RT', Y), 'Seal of Righteousness', 'main seal beside Judgement')
-  eq(spellOn(1, 'LT', D), 'Will to Survive', 'racial on its own button')
+  eq(spellOn(1, 'LTRT', X), 'Will to Survive', 'racial on its own button')
   eq(spellOn(1, 'none', U), nil, 'starting extra cleared (no blessing known yet)')
-  eq(spellOn(1, 'none', D), nil, 'starting extra cleared (no bombs in the bags)')
+  eq(spellOn(1, 'none', D), nil, 'starting extra cleared (nothing goes there)')
   eq(#(OmaPadCharDB.check.dups), 0, 'no duplicates')
   eq(OmaPadCharDB.fresh, nil, 'one time only')
 end
@@ -245,12 +244,15 @@ tests['paladin: level 20 upgrades in place and the old spell drops to its second
   pad()
   learn({ 'Seal of Command', 'Flash of Light', 'Retribution Aura', 'Consecration', 'Exorcism', 'Blessing of Kings' })
   pad()
-  eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), 'Seal of Righteousness', 'swap seal')
+  eq(spellOn(1, 'RT', Y), 'Seal of Command', 'main seal upgraded'); eq(spellOn(1, 'RT', R), nil, 'no second seal (Shockadin)')
+  learn({ 'Seal of the Crusader' }); pad(); eq(spellOn(1, 'RT', R), 'Seal of the Crusader')
+  learn({ 'Holy Shock' }); pad()
+  eq(spellOn(1, 'RT', R), 'Holy Shock', 'Holy Shock takes the spot'); eq(spellOn(2, 'LT', X), 'Seal of the Crusader', 'Crusader moves to set 2')
   eq(spellOn(1, 'LT', X), 'Flash of Light'); eq(spellOn(1, 'LT', Y), 'Holy Light')
-  eq(spellOn(1, 'LTRT', B), 'Retribution Aura', 'aura upgraded')
-  eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', A), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Might -> Kings')
+  eq(spellOn(1, 'none', D), nil, 'still no aura button')
+  eq(spellOn(1, 'RT', L), 'Consecration'); eq(spellOn(1, 'RT', U), 'Exorcism'); eq(spellOn(1, 'none', U), 'Blessing of Kings', 'Kings on its own button')
   learn({ 'Divine Shield' }); pad()
-  eq(spellOn(1, 'LT', A), 'Divine Shield', 'Divine Protection -> Divine Shield')
+  eq(spellOn(1, 'LTRT', A), 'Divine Shield', 'Divine Protection -> Divine Shield')
 end
 
 tests['paladin: a button he changes is his for good'] = function()
@@ -343,7 +345,7 @@ tests['layouts: the auction house closing hands back to a vendor window still op
   local w = layoutWorld()
   w.merchant.shown = false
   w.fire('AUCTION_HOUSE_SHOW')
-  ok(w.ah.scale == 1.05 and w.bags.scale == 0.79, 'auction house layout')
+  ok(w.ah.scale == 1.05 and w.bags.scale == 0.70, 'auction house layout (bags 70%, 2026-11-28)')
   w.merchant.shown = true                       -- the auctioneer's own window is still up
   w.fire('AUCTION_HOUSE_CLOSED')
   ok(w.ah.scale == 1 and w.ah.pts[1][1] == 'CENTER', 'auction house put back')
@@ -412,7 +414,7 @@ local function ahTips(header)
   w.merchant.shown = false
   w.fire('AUCTION_HOUSE_SHOW')
   w.bags.t, w.bags.h = 740, 200   -- short bags: room for the stack under them
-  local c1 = win('ShoppingTooltip1', 600, 600, 250, 100); local c2 = win('ShoppingTooltip2', 600, 480, 250, 100)
+  local c1 = win('ShoppingTooltip1', 600, 600, 250, 80); local c2 = win('ShoppingTooltip2', 600, 480, 250, 80)   -- fits at full size
   if header then c1.CompareHeader = header end
   return w, c1, c2
 end
@@ -432,7 +434,7 @@ tests['auction house: the Equipped boxes go on top under the bags, right-aligned
   ok(c2.pts[1][1] == 'TOPLEFT' and c2.pts[1][3] == 'BOTTOMLEFT', 'second box under the first, left-aligned')
   local m = w.tip.pts[1]
   ok(m[1] == 'TOPLEFT' and m[3] == 'BOTTOMLEFT', 'item tooltip under the last compare box')
-  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 12 / PXT / 0.9)) < 0.01, 'left-aligned, 12 px under it')
+  ok(math.abs(m[4] - c2.l) < 0.01 and math.abs(m[5] - (c2.t - c2.h - 6 / PXT / 0.9)) < 0.01, 'left-aligned, 6 px under it')
 end
 tests['auction house: no compare box, the item tooltip sits under the bags, right-aligned'] = function()
   local w, c1, c2 = ahTips(); c1.shown = false; c2.shown = false
@@ -453,26 +455,57 @@ tests['auction house: a two-hander shows one Equipped box (the first sums both h
   local m = w.tip.pts[1]
   ok(m[3] == 'BOTTOMLEFT' and math.abs(m[4] - c1.l) < 0.01, 'item tooltip straight under the first box')
 end
+tests['auction house: a stack a little too tall shrinks just enough to end above the XP bar, never below 90%'] = function()
+  local w, c1, c2 = ahTips(); c1.h, c2.h = 100, 100   -- 2026-11-28: his Mining Pick + Farmer's Shovel case
+  OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags')
+  local s = w.tip.scale; ok(s < 0.9 and s >= 0.81, 'shrunk, within the floor: ' .. tostring(s))
+  local _, btm = bagEdge(w)
+  local e = UIParent:GetEffectiveScale() * PXT
+  local total = (c1.h + c2.h + w.tip.h) * s * e + 2 * (28 + 6)
+  ok(math.abs(btm + 34 + total - 1048) < 1, 'ends at the XP bar line: ' .. tostring(btm + 34 + total))
+end
+tests['auction house: a stack far too tall keeps its size and goes left of the bags'] = function()
+  local w, c1, c2 = ahTips(); c1.h, c2.h = 200, 200
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()   -- two readings (the AH redraws ~5 times a second)
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'left of the bags'); ok(w.tip.scale == 0.9, 'full size: ' .. tostring(w.tip.scale))
+end
+tests['auction house: a compare box shown for one instant does not send the stack left (Joshua 2026-11-28: "some work and some do not")'] = function()
+  local w, c1, c2 = ahTips(); hidden = false
+  c2.h = 400                                   -- the second box flashes up for one redraw, far too tall
+  OmaPadPutTipsForTest()
+  c2.shown = false                             -- then it's gone: the real stack fits
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags: ' .. tostring(c1.pts[1][1]))
+end
+tests['auction house: sent left by two bad readings, it comes back under the bags after three that fit'] = function()
+  local w, c1, c2 = ahTips(); c2.h = 400
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'two readings that don\'t fit: left of the bags')
+  c2.shown = false
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
+  ok(c1.pts[1][1] == 'TOPLEFT', 'three that fit: back under the bags')
+end
 tests['auction house: tall bags, no room under them: the stack goes left of the bags, tops level'] = function()
   local w, c1 = ahTips()
   w.bags.t, w.bags.h = 740, 640   -- the bag window reaches near the bottom of the screen
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
   local e = PXT
   local p = c1.pts[1]
   ok(p[1] == 'TOPRIGHT', 'right edge anchored: grows left')
-  ok(math.abs(p[4] - (900 * 0.79 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
+  ok(math.abs(p[4] - (900 * 0.70 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
 end
-tests['auction house: the spot settles one way per tooltip and never flips back (the AH re-shows it ~5 times a second)'] = function()
+tests['auction house: the spot holds against single readings (the AH re-shows it ~5 times a second)'] = function()
   local w, c1 = ahTips()
   local link = 'item:1'; w.tip.GetItem = function() return 'Thing', link end
   OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPLEFT', 'short: under the bags')
   w.tip.h = 900                                   -- the lines fill in: no room under the bags
-  OmaPadPutTipsForTest()
+  OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPRIGHT', 'tall: left of the bags')
   w.tip.h = 120                                   -- a refresh measures it short again
   OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: stays left of the bags, no flip back')
+  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: one short reading does not flip it back')
   link = 'item:2'                                 -- another item gets its own spot
   OmaPadPutTipsForTest()
   ok(c1.pts[1][1] == 'TOPLEFT', 'next item: decided afresh')
@@ -540,7 +573,7 @@ tests['landing: spells learned at a trainer wait until the trainer window closes
   eq(w.log(), '', 'nothing while the trainer is open')
   learn({ 'Lay on Hands' })                                  -- learned just before closing: not looked at yet
   w.fire('TRAINER_CLOSED'); w.run()
-  local s1, s2 = slotOf(1, 'RT', U), slotOf(1, 'LT', R)
+  local s1, s2 = slotOf(1, 'RT', A), slotOf(1, 'LT', A)
   eq(w.log(), 'start layer:11 new:' .. s1 .. ' layer:12 new:' .. s2 .. ' end', 'both play once the window closes, RT before LT')
   eq(#w.sounds, 1, 'one fanfare for the whole batch')
 end
@@ -548,7 +581,7 @@ end
 tests['landing: a spell from a quest or tome plays right away'] = function()
   local w = clockWorld(); lvl6(w)
   learn({ 'Hammer of Justice' }); pad(); w.run(1000)
-  ok(w.log():find('new:' .. slotOf(1, 'RT', U), 1, true), 'played within a second: ' .. w.log())
+  ok(w.log():find('new:' .. slotOf(1, 'RT', A), 1, true), 'played within a second: ' .. w.log())
   w.run(); ok(w.log():find('end', 1, true), 'and ends')
   eq(#w.sounds, 1, 'one chime'); eq(w.sounds[1], 'Interface\\AddOns\\OmaPad\\sounds\\fanfare.ogg/SFX', 'the fanfare on the SFX channel')
 end
@@ -568,9 +601,9 @@ end
 tests['landing: new spell vs rank upgrade; a spell only moving buttons does not play'] = function()
   local w = clockWorld(); lvl6(w)
   W.rank['Holy Light'] = 5001; RANKS[5001] = 'Holy Light'      -- Holy Light rank 2
-  learn({ 'Seal of Command' }); pad(); w.run()                 -- Command takes RT Y; Righteousness moves to RT R
+  learn({ 'Seal of Command' }); pad(); w.run()                 -- Command takes RT Y; Righteousness comes off (no second seal)
   local cmd, hl = slotOf(1, 'RT', Y), slotOf(1, 'LT', X)
-  eq(spellOn(1, 'RT', R), 'Seal of Righteousness')
+  eq(spellOn(1, 'RT', R), nil)
   eq(w.log(), 'start layer:11 new:' .. cmd .. ' layer:12 up:' .. hl .. ' end')
   eq(#w.sounds, 1, 'chime for the new spell only')
   w.fire('LEARNED_SPELL_IN_TAB', spellId('Judgement')); pad(); w.run()   -- the game says a known spell got a rank
@@ -631,6 +664,13 @@ tests['scenic: the spyglass fades everything but the minimap, and back'] = funct
   w.tick(0.4); eq(w.ui.alpha, 0, 'gone after 0.6 s'); eq(w.drv(), nil, 'nothing left running')
   pad('scenic'); w.tick(0.25); eq(w.ui.alpha, 1, 'back within 0.22 s'); eq(w.mm.ign, false, 'minimap follows again')
 end
+tests['scenic: OmaChat\'s strip never fades (the phone reads chat from it)'] = function()
+  local w = scenicWorld()
+  local st = { ign = false }; function st:SetIgnoreParentAlpha(v) self.ign = v end; _G.OmashuStrip = st
+  pad('scenic'); eq(st.ign, true, 'strip ignores the fade from the first frame'); w.tick(0.7); eq(st.ign, true, 'still, fully faded')
+  pad('scenic'); w.tick(0.25); eq(st.ign, false, 'back to normal after')
+  _G.OmashuStrip = nil
+end
 tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) fades with it and comes back as it was'] = function()
   local w = scenicWorld()
   local bg = { a = 1, ign = true }; function bg:IsIgnoringParentAlpha() return self.ign end
@@ -641,6 +681,21 @@ tests['scenic: a party frame backing that ignores the fade (BetterBlizzFrames) f
   bg:SetAlpha(1); eq(bg.a, 0, 'BetterBlizzFrames setting it back is undone while scenic is on')
   pad('scenic'); w.tick(1); eq(bg.a, 1, 'back'); bg:SetAlpha(1); eq(bg.a, 1, 'its own setting works again')
   _G.CompactPartyFrameMember1 = nil
+end
+tests['scenic: Polestar\'s NPC faces (3D models, own alpha) fade too and come back as Polestar set them'] = function()
+  local w = scenicWorld()
+  local hooks = {}; _G.hooksecurefunc = function(t, name, fn) if name == 'SetAlpha' then hooks[t] = fn end end
+  local function model(a) local m = { a = a }; function m:GetAlpha() return self.a end
+    function m:SetAlpha(v) self.a = v; if hooks[self] then hooks[self](self, v) end end
+    m.ma = 1; function m:SetModelAlpha(v) self.ma = v end; return m end
+  local m1, m2 = model(1), model(0.45)
+  _G.PolestarTargetRow1, _G.PolestarTargetRow2 = { Model = m1 }, { Model = m2 }
+  pad('scenic'); w.tick(0.3); ok(m1.a > 0 and m1.a < 1, 'fading with the screen: ' .. m1.a)
+  w.tick(0.4); eq(m1.a, 0, 'face gone'); eq(m2.a, 0, 'greyed face gone'); eq(m1.ma, 0, 'the 3D drawing too')
+  m1:SetAlpha(0.45); eq(m1.a, 0, 'Polestar greying a row in scenic stays hidden')
+  pad('scenic'); w.tick(0.25); eq(m1.a, 0.45, 'back at what Polestar last set'); eq(m2.a, 0.45, 'greyed row back greyed'); eq(m1.ma, 1, 'drawing back')
+  m1:SetAlpha(1); eq(m1.a, 1, 'Polestar in charge again')
+  _G.PolestarTargetRow1, _G.PolestarTargetRow2 = nil, nil
 end
 tests['scenic: danger brings it back; clearing a target does not'] = function()
   local w = scenicWorld()
@@ -658,11 +713,50 @@ tests['scenic: will not start in a fight; the Scenic macro is made'] = function(
   pad(''); local i = GetMacroIndexByName('Scenic'); ok(i > 0, 'Scenic macro made')
   local _, icon, body = GetMacroInfo(i); eq(body, '/omapad scenic'); eq(icon, 'INV_Misc_Spyglass_03')
 end
-tests['paladin v5: Scenic lands on LT+RT down; his own button there stays'] = function()
+tests['paladin v14: Polestar on set 1 LT+RT right, Scenic on the bare D-pad down; his own button there stays'] = function()
   local w = load('PALADIN', 'Bunji', {}, nil); pad('')
-  local a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed')
-  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'LTRT', D)] = { 'item', 4242 }; pad('')
-  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[2] == 4242, 'his button kept')
+  local a = W.slots[slotOf(1, 'none', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Scenic'), 'Scenic placed on the bare D-pad down')
+  a = W.slots[slotOf(1, 'LTRT', R)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Polestar'), 'Polestar placed on LT+RT right')
+  load('PALADIN', 'Bunji', {}, nil); W.slots[slotOf(1, 'none', D)] = { 'item', 4242 }; pad('')
+  a = W.slots[slotOf(1, 'none', D)]; ok(a and a[2] == 4242, 'his button kept')
+end
+tests['paladin v11: the stone button picks the stone that fits the weapon and his level; elixir and sleeping bag placed'] = function()
+  load('PALADIN', 'Bunji', {}, nil)
+  local weapon = 13016
+  _G.GetInventoryItemID = function(_, slot) if slot == 16 then return weapon end end
+  C_Item.GetItemInfoInstant = function(id) if id == 13016 then return id, nil, nil, nil, nil, 2, 1 end   -- two-handed axe
+    if id == 9999 then return id, nil, nil, nil, nil, 2, 5 end end                                       -- two-handed mace
+  C_Item.IsUsableItem = function(id) return id ~= 7964 and id ~= 7965 end                                -- Solid needs 25
+  W.bags[2871] = 33; W.bags[7964] = 2; W.bags[3241] = 4; W.bags[2454] = 32; W.bags[211527] = 1
+  pad('')
+  local function body(n) local i = GetMacroIndexByName(n); return i > 0 and select(3, GetMacroInfo(i)) end
+  eq(body('Stone'), '#showtooltip item:2871\n/use item:2871\n/use 16', 'axe: Heavy Sharpening Stone (Solid is too high)')
+  local a = W.slots[slotOf(1, 'LTRT', U)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Stone'), 'Stone on LT+RT up (between fights)')
+  a = W.slots[slotOf(1, 'LTRT', L)]; ok(a and a[1] == 'item' and a[2] == 2454, 'elixir on LT+RT left')
+  a = W.slots[slotOf(1, 'LTRT', D)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Sleep'), 'sleeping bag on LT+RT down')
+  eq(body('Sleep'), '#showtooltip item:211527\n/use [@player] item:211527', 'sleeping bag goes down at his feet')
+  ok(body('Chair'):find('no camp chair', 1, true), 'no chair in the bags: says so')
+  W.bags[279979] = 15; pad('')
+  eq(body('Chair'), '#showtooltip item:279979\n/use [@player] item:279979')
+  a = W.slots[slotOf(2, 'LTRT', B)]; ok(a and a[1] == 'macro' and a[2] == GetMacroIndexByName('Chair'), 'chair on set 2 LT+RT B')
+  a = W.slots[slotOf(2, 'LTRT', X)]; ok(a and a[2] == GetMacroIndexByName('Campfire'), 'campfire on set 2 LT+RT X')
+  weapon = 9999; pad('')
+  eq(body('Stone'), '#showtooltip item:3241\n/use item:3241\n/use 16', 'mace: Heavy Weightstone')
+  W.bags[3241] = nil; pad('')
+  ok(body('Stone'):find('no weightstone', 1, true), 'no stone: says so instead of doing nothing')
+  _G.GetInventoryItemID = nil; C_Item.IsUsableItem = nil; C_Item.GetItemInfoInstant = function() return nil end
+end
+tests['macros that show an item are still known by name (no false doubles)'] = function()
+  load('PALADIN', 'Bunji', {}, nil)
+  W.bags[2871] = 5; W.bags[211527] = 1; pad('')
+  local stone, sleep = slotOf(1, 'LTRT', U), slotOf(1, 'LTRT', D)
+  local real = _G.GetActionInfo
+  _G.GetActionInfo = function(s) if s == stone then return 'macro', 2871 end; if s == sleep then return 'macro', 211527 end; return real(s) end
+  _G.GetActionText = function(s) if s == stone then return 'Stone' end; if s == sleep then return 'Sleep' end end
+  pad('')
+  eq(#(OmaPadCharDB.check.dups), 0, 'no doubles')
+  eq(OmaPadCharDB.mine[stone], 'macro:Stone'); eq(OmaPadCharDB.his[stone], nil, 'not taken as his')
+  _G.GetActionInfo = real; _G.GetActionText = nil
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0
