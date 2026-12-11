@@ -4,10 +4,13 @@
 -- "Learn the flight path" lines catch every flight master passed. What it has no way to do is go on to the next
 -- dungeon. This keeps the order and opens the next dungeon's pick-up when one is done, so everything stays live.
 --
+--   Off unless turned on (Joshua 2026-12-10: "turn the route off". It woke on Bunji at 27 and kept opening the City of
+--   Dalaran pick-up after every fight). /omroute on starts it for that character; /omroute off stops it and closes its tabs.
 --   Done with a dungeon = been inside it, and Polestar's hand-in plan has nothing left to hand in.
 --   Outlevelled (above the dungeon's top level) = skipped, with a chat line.
 --   Once per character: Polestar's Ashenvale guides are closed (Joshua's pick: the route is the only guide).
 --   /omroute          where the route stands
+--   /omroute on|off   start or stop the route for this character (off by default)
 --   /omroute next     skip the current dungeon
 --   /omroute back     go back one
 --   /omroute hearth on|off   keep the Hearthstone where it is (on by default): a "Set your home to" goal on
@@ -128,6 +131,7 @@ local function step(reason)
   -- The route is Horde (Tarren Mill, the Barrens): an Alliance character is left alone (Joshua 2026-11-26: the paladin
   -- levels with Polestar's own "Dungeons in my route" instead).
   if UnitFactionGroup and UnitFactionGroup('player') ~= 'Horde' then return end
+  if not db().route then return end
   local r = route()
   if not r or not r[1] or UnitLevel('player') < (r[1].minLevel or 0) - 2 then return end
   closeOld()
@@ -245,10 +249,14 @@ local function peopleOnlyHook()
     v.goals = hidePeopleless(view.goals)
     local e = E(); local along = e and e.GetAlong
     if along then e.GetAlong = function() return {} end end
-    local ok, a, b, c, d = pcall(orig, v, hidePeopleless(raw), true, false, cap, info)
-    if along then e.GetAlong = along end
-    if ok then return a, b, c, d end
-    return orig(view, raw, npcs, here, cap, info)
+    -- Every value Polestar returns goes back to it (2026-12-10: Polestar 0.4.5.1 reads a 5th, `more`, and a 6th,
+    -- `sides`; passing back four broke Buttons.lua:4811 'attempt to index local more').
+    local function finish(ok, ...)
+      if along then e.GetAlong = along end
+      if ok then return ... end
+      return orig(view, raw, npcs, here, cap, info)
+    end
+    return finish(pcall(orig, v, hidePeopleless(raw), true, false, cap, info))
   end
 end
 -- Polestar hands out STEP_CHANGED (a new open step, or another tab made active) while it evaluates: the tick
@@ -330,7 +338,17 @@ SLASH_OMAROUTE1 = '/omroute'
 SlashCmdList.OMAROUTE = function(msg)
   msg = (msg or ''):lower()
   local t = db()
-  if msg == 'next' then
+  if msg == 'on' then
+    t.route = true; t.announced = nil
+    say('route on for this character.'); note('route on'); step('on')
+  elseif msg == 'off' then
+    t.route = nil
+    local cur, e = current(), E()
+    if cur and e and e.CloseTab then
+      for _, id in ipairs({ 'lookup/handin/' .. cur.key, 'lookup/pickup/' .. cur.key }) do local ix = tabIndex(id); if ix then e.CloseTab(ix, true) end end
+    end
+    say('route off: no dungeon pick-ups will open (/omroute on to start it).'); note('route off')
+  elseif msg == 'next' then
     local cur, e = current(), E()
     if cur and e and e.CloseTab then
       for _, id in ipairs({ 'lookup/handin/' .. cur.key, 'lookup/pickup/' .. cur.key }) do local ix = tabIndex(id); if ix then e.CloseTab(ix, true) end end
@@ -346,6 +364,8 @@ SlashCmdList.OMAROUTE = function(msg)
     t.peopleOnly = msg == 'targets people'
     say(t.peopleOnly and "Polestar's target list: people you need only (quest givers, hand-ins, talk)." or "Polestar's target list: everything, mobs too.")
   elseif msg == 'back' then t.i = math.max(1, t.i - 1); t.announced = nil; step('back')
+  elseif not t.route then
+    say('route is off (/omroute on to start it).')
   else
     local cur, i, n = current()
     if cur then say(('dungeon %d of %d: %s%s.'):format(i, n, cur.name, t.ran[i] and ', run, handing in' or ''))
