@@ -94,8 +94,11 @@ ourBox:SetScript("OnEnterPressed", function(b)
 end)
 -- The game's own auction window is the one on screen: ImprovedForever's is closed (the phone's lever, 2026-11-27).
 -- ImprovedForever only makes the game's window see-through while its own is up, so "shown" alone isn't enough.
+-- aux (2026-12-12, in front again) does the same: it keeps the game's window "shown" but see-through under its own.
 local function gameWindow()
   local w, native = rawget(_G, "ImprovedForeverAuctionBuy"), rawget(_G, "AuctionHouseFrame")
+  local aux = rawget(_G, "aux_frame")
+  if aux then return ahOpen and native and native:IsShown() and native:GetAlpha() > 0 and not aux:IsShown() and true or false end
   return ahOpen and native and native:IsShown() and not (w and w:IsShown()) and true or false
 end
 -- The game's own search box. Couch Mode types straight into it and presses Enter, so the game runs its own search
@@ -123,8 +126,24 @@ focusBtn:SetScript("OnClick", function()
 end)
 -- The phone's "Switch window" button (Bowgull 2026-11-26): ImprovedForever's controller window <-> the game's own auction
 -- window underneath it (ImprovedForever only makes that one invisible), for the phone trackpad. The auction house stays open.
+-- With aux it presses aux's own two buttons: "Blizzard UI" on aux's window, "auxForever" on the game's (Cheap Upgrades lives there).
+local function buttonSaying(frame, word)
+  for _, c in ipairs({ frame:GetChildren() }) do
+    if not (c.IsForbidden and c:IsForbidden()) and c:IsObjectType("Button") and c:IsShown() then
+      local t = c:GetText()
+      if type(t) == "string" and t:find(word, 1, true) then return c end
+    end
+  end
+end
 local swapBtn = CreateFrame("Button", "OmashuAhSwap", UIParent)
 swapBtn:SetScript("OnClick", function()
+  local aux, native = rawget(_G, "aux_frame"), rawget(_G, "AuctionHouseFrame")
+  if aux then
+    if not (ahOpen and native) or InCombatLockdown() then return end
+    local ok, b = pcall(buttonSaying, aux:IsShown() and aux or native, aux:IsShown() and "Blizzard UI" or "auxForever")
+    if ok and b then b:Click() end
+    return
+  end
   local B, w = improved(), rawget(_G, "ImprovedForeverAuctionBuy")
   if not (ahOpen and B and w) or InCombatLockdown() then return end
   if w:IsShown() then w:Hide() elseif B.Show then B.Show() end
@@ -329,6 +348,123 @@ g:SetScript("OnUpdate", function()
   if #queue > 0 and now - trickleAt >= 0.5 then trickleAt = now; push(stamp() .. table.remove(queue, 1)) end
 end)
 
+-- ---------- Live for the phone: level, gold, where he is, bags, skills, talents (2026-12-12, mockups 82 to 85) ----------
+-- The same strip, one short line every half second, after the guild list, so chat is never pushed off:
+--   {omashu-me} Name|CLASS|level|xp|xpMax|copper|points to spend|0 or 1 (a city or an inn)|zone|subzone
+--   {omashu-bags} <list> <i>/<n> bag.slot.id.count,...      {omashu-skills} and {omashu-talents} <list> <i>/<n> Name=rank;...
+-- <list> numbers each full list, as for the guild; "<list> 0/0" = empty. A thing is read 3 s after it last changed and
+-- sent only when it is different; everything goes again every 3 minutes, for a reader that missed a part.
+local PART = 130                                     -- bytes of one line's items: chat lines still fit beside it
+local live = { queue = {}, sig = {}, no = {}, due = {}, all = 0, at = 0 }
+local function sendParts(what, items, sep)
+  local sig = table.concat(items, sep)
+  if sig == live.sig[what] then return end
+  live.sig[what] = sig; live.no[what] = ((live.no[what] or 0) % 9999) + 1
+  for i = #live.queue, 1, -1 do if live.queue[i].what == what then table.remove(live.queue, i) end end   -- an older list still waiting is out of date
+  local parts = {}
+  for _, it in ipairs(items) do
+    local p = parts[#parts]
+    if p and #p + #sep + #it <= PART then parts[#parts] = p .. sep .. it else parts[#parts + 1] = it end
+  end
+  local head = "{omashu-" .. what .. "} " .. live.no[what] .. " "
+  if #parts == 0 then live.queue[#live.queue + 1] = { what = what, text = head .. "0/0" } end
+  for i, p in ipairs(parts) do live.queue[#live.queue + 1] = { what = what, text = head .. i .. "/" .. #parts .. " " .. p } end
+end
+local function spellNamed(id) return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and (GetSpellInfo(id))) end
+-- his talents and the points he can still spend, read as OmaBook reads them
+local function readTalents()
+  local ranks, unspent = {}, 0
+  local cfg = C_ClassTalents and C_ClassTalents.GetActiveConfigID and C_ClassTalents.GetActiveConfigID()
+  local info = cfg and C_Traits.GetConfigInfo(cfg)
+  if not info then return nil, 0 end
+  for _, tree in ipairs(info.treeIDs or {}) do
+    for _, c in ipairs(C_Traits.GetTreeCurrencyInfo and C_Traits.GetTreeCurrencyInfo(cfg, tree, false) or {}) do unspent = unspent + (c.quantity or 0) end
+    for _, node in ipairs(C_Traits.GetTreeNodes(tree) or {}) do
+      local n = C_Traits.GetNodeInfo(cfg, node)
+      local rank = n and (n.activeRank or n.ranksPurchased or 0) or 0
+      if rank > 0 then
+        local entry = n.activeEntry and n.activeEntry.entryID or (n.entryIDs and n.entryIDs[1])
+        local e = entry and C_Traits.GetEntryInfo(cfg, entry)
+        local def = e and e.definitionID and C_Traits.GetDefinitionInfo(e.definitionID)
+        local sid = def and (def.spellID or def.overriddenSpellID)
+        local name = sid and spellNamed(sid)
+        if name then ranks[name] = rank end
+      end
+    end
+  end
+  return ranks, unspent
+end
+local function ranked(t)
+  local out = {}
+  for n, r in pairs(t) do
+    if type(r) == "number" and r > 0 and r < 1000 and #n >= 2 and #n <= 60 then out[#out + 1] = clean(n):gsub("[=;]", " ") .. "=" .. r end
+  end
+  table.sort(out); return out
+end
+local READ = {}
+function READ.me()
+  local name, class, level = UnitName("player"), select(2, UnitClass("player")), UnitLevel("player")
+  local xp, xpMax, money = UnitXP("player"), UnitXPMax("player"), GetMoney()
+  if locked(name) or locked(level) or locked(xp) or locked(xpMax) or locked(money) or not (name and class and level) then return end
+  local line = table.concat({ clean(name), class, level, xp or 0, xpMax or 0, money or 0, math.min(99, live.unspent or 0), IsResting() and 1 or 0,
+    clean(GetRealZoneText()):sub(1, 60), clean(GetSubZoneText()):sub(1, 60) }, "|")
+  if line == live.sig.me then return end
+  live.sig.me = line
+  for i = #live.queue, 1, -1 do if live.queue[i].what == "me" then table.remove(live.queue, i) end end
+  table.insert(live.queue, 1, { what = "me", text = "{omashu-me} " .. line })   -- first: the header reads it
+end
+function READ.bags()
+  local C, out = C_Container, {}
+  for bag = 0, 4 do
+    for slot = 1, (C.GetContainerNumSlots(bag) or 0) do
+      local i = C.GetContainerItemInfo(bag, slot)
+      if i and locked(i.itemID) then return end
+      if i and i.itemID then out[#out + 1] = bag .. "." .. slot .. "." .. i.itemID .. "." .. math.max(1, i.stackCount or 1) end
+    end
+  end
+  sendParts("bags", out, ",")
+end
+function READ.skills()
+  local t = {}
+  if GetNumSkillLines and GetSkillLineInfo then
+    for i = 1, GetNumSkillLines() do local name, header, _, rank = GetSkillLineInfo(i); if name and not header then t[name] = rank end end
+  end
+  if GetProfessions and GetProfessionInfo then
+    local list = { GetProfessions() }   -- primary 1 and 2, archaeology, fishing, cooking, first aid: any may be nil
+    for k = 1, 8 do if list[k] then local name, _, rank = GetProfessionInfo(list[k]); if name then t[name] = rank end end end
+  end
+  if next(t) then sendParts("skills", ranked(t), ";") end   -- nothing read (still loading) is not "no skills"
+end
+function READ.talents()
+  local ranks, unspent = readTalents()
+  if not ranks then return end
+  live.unspent = unspent
+  sendParts("talents", ranked(ranks), ";")
+  READ.me()
+end
+local ORDER = { "talents", "me", "skills", "bags" }
+local WHEN = {
+  PLAYER_ENTERING_WORLD = ORDER, PLAYER_LEVEL_UP = ORDER, TRAIT_CONFIG_UPDATED = { "talents" }, SKILL_LINES_CHANGED = { "skills" },
+  BAG_UPDATE_DELAYED = { "bags" }, PLAYER_MONEY = { "me" }, PLAYER_XP_UPDATE = { "me" }, PLAYER_UPDATE_RESTING = { "me" },
+  ZONE_CHANGED = { "me" }, ZONE_CHANGED_INDOORS = { "me" }, ZONE_CHANGED_NEW_AREA = { "me" },
+}
+local lv = CreateFrame("Frame")
+for e in pairs(WHEN) do pcall(lv.RegisterEvent, lv, e) end
+lv:SetScript("OnEvent", function(_, e)
+  local at = GetTime() + 3
+  for _, w in ipairs(WHEN[e] or {}) do live.due[w] = live.due[w] or at end   -- a busy stretch (looting) still sends every 3 s
+end)
+lv:SetScript("OnUpdate", function()
+  local now = GetTime()
+  if now - live.all > 180 and #live.queue == 0 then
+    live.all = now; live.sig = {}
+    for _, w in ipairs(ORDER) do live.due[w] = live.due[w] or now + 3 end
+  end
+  for _, w in ipairs(ORDER) do
+    if live.due[w] and now >= live.due[w] then live.due[w] = nil; pcall(READ[w]); return end   -- one read a frame
+  end
+  if #live.queue > 0 and #queue == 0 and now - trickleAt >= 0.5 then trickleAt = now; push(stamp() .. table.remove(live.queue, 1).text) end
+end)
 
 -- ---------- Lua errors and test output for Claude, as plain text (2026-11-28) ----------
 -- Typing /run into chat tainted the game's UI that day (the controller stopped until /reload), so Claude reads errors
