@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: OmaGold
+## Notes: Writes down every change in your gold: how much, why and when. Nothing on screen.
+## Author: Omashu
+## Version: 1
+## SavedVariablesPerCharacter: OmaGoldDB
+
+OmaGold.lua
