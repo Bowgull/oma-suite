@@ -21,7 +21,7 @@
 --   4. A new layout version moves only the add-on's own buttons.
 --   5. Nothing it places appears twice (LAYOUT order is priority). Checked after every pass; /ompad sim replays 7-41.
 --   New spell ranks: WoW swaps them on the bars itself (buttons are compared by spell name, so that's not "his change").
-local VERSIONS = { WARLOCK = 16, PALADIN = 15 } -- layout version per class: bump a class's number when its LAYOUT changes
+local VERSIONS = { WARLOCK = 16, PALADIN = 16 } -- layout version per class: bump a class's number when its LAYOUT changes
 local function playerClass() return select(2, UnitClass('player')) end
 local L, U, R, D, X, Y, B, A = 0, 1, 2, 3, 4, 5, 6, 7
 local BAR = { none = 0, LT = 4, RT = 12, LTRT = 20 }
@@ -75,26 +75,28 @@ end
 local STONE_MACRO = { 'Stone', function() return stoneBody() end, 'INV_MISC_QUESTIONMARK' }   -- the icon follows #showtooltip
 -- Camp (Bowgull 2026-12-08: "can you make it just put it underneath my feet?"): each camp item goes down where he stands
 -- ([@player] answers a place-it-on-the-ground cursor; items without one ignore it), so nothing to aim with the pad.
-local function campBody(ids, what)
+-- Except the campfire (2026-12-15): it answers [@player] with "You can't do that yet", so it brings up its placement
+-- circle and A drops it where he points (Bowgull: "Understand that the campfire needs to be placed").
+local function campBody(ids, what, place)
   local have = C_Item and C_Item.GetItemCount or GetItemCount
   for _, id in ipairs(ids) do
-    if have(id) > 0 then return '#showtooltip item:' .. id .. '\n/use [@player] item:' .. id end
+    if have(id) > 0 then return '#showtooltip item:' .. id .. '\n/use ' .. (place and '' or '[@player] ') .. 'item:' .. id end
   end
   return '/run print("|cffe8c860Omashu:|r no ' .. what .. ' in your bags")'
 end
-local function campMacro(name, ids, what) return { name, function() return campBody(ids, what) end, 'INV_MISC_QUESTIONMARK' } end
+local function campMacro(name, ids, what, place) return { name, function() return campBody(ids, what, place) end, 'INV_MISC_QUESTIONMARK' } end
 local CAMP_MACROS = {
   campMacro('Sleep', { 211527 }, 'sleeping bag'),       -- Cozy Sleeping Bag: rested XP bonus, 1 h cooldown
-  campMacro('Campfire', { 279981 }, 'campfire kit'),    -- Basic Campfire Kit (Cooking)
+  campMacro('Campfire', { 279981 }, 'campfire kit', true), -- Basic Campfire Kit (Cooking): placed with A
   campMacro('Candle', { 279962 }, 'incense candle'),    -- Incense Candle (Herbalism): Intellect for the camp
   campMacro('Chair', { 279979 }, 'camp chair'),         -- Camp Chair (Skinning): 2% crit for the camp
 }
-MACROS_BY_CLASS.PALADIN = { METERS_MACRO, MASTERCRAFT_MACRO, POLESTAR_MACRO, SCENIC_MACRO, STONE_MACRO,
+MACROS_BY_CLASS.PALADIN = { METERS_MACRO, POLESTAR_MACRO, SCENIC_MACRO, STONE_MACRO,
   CAMP_MACROS[1], CAMP_MACROS[2], CAMP_MACROS[3], CAMP_MACROS[4] }
 local function classMacros() return MACROS_BY_CLASS[playerClass()] or { METERS_MACRO, SCENIC_MACRO } end
 -- the warlock's retired macros (character macros, so only ever on the warlock)
 local OLD_MACROS = { WARLOCK = { 'Bolt', 'PetGo', 'PetBack', 'PetMove', 'PetOne', 'PetTwo', 'Stone', 'Drink',
-  'Pointer' } } -- Pointer (2026-11-26): OmaPointer's toggle; that add-on is removed, so its button is dead
+  'Pointer' }, PALADIN = { 'Mastercraft' } } -- Mastercraft (2026-12-15): add-on removed, its button did nothing. Pointer (2026-11-26): OmaPointer's toggle; that add-on is removed, so its button is dead
 local BANDAGES = { 14530, 14529, 8545, 8544, 6451, 6450, 3531, 3530, 2581, 1251 } -- Heavy Runecloth .. Linen, best first
 local SOULSTONES = { 16896, 16895, 16893, 16892, 5232 }             -- Major .. Minor Soulstone, best first
 local POTIONS = { 13446, 3928, 1710, 929, 858, 118 }               -- Major .. Minor Healing Potion, best first
@@ -212,17 +214,19 @@ LAYOUTS.PALADIN = {
   { 1, 'LT', U, 'item', POTIONS },                                         -- best healing potion (fills when he has one)
   { 1, 'LT', R, 'drink', WATERS },
   { 1, 'LT', L, 'spell', { 'Cannibalize', 'Perception' } },                -- racial: health and mana from a corpse
-  { 1, 'LT', D, 'food', FOODS },                                           -- Well Fed food first (+5% kill XP)
+  -- v16 (Bowgull 2026-12-15, "Yes build it in that order"): food, stone, elixir and sleeping bag live on the phone's belt
+  -- now, so their four set 1 buttons get a heal seal and three set 2 regulars. No bandages ("I'm a pally").
+  { 1, 'LT', D, 'spell', 'Seal of Light' },                                -- heals him as he hits (trainer at 30)
   -- LT + RT + face: oh no
   { 1, 'LTRT', A, 'spell', { 'Divine Shield', 'Divine Protection' } },     -- Shield from 34
   { 1, 'LTRT', X, 'spell', { 'Will of the Forsaken', 'Will to Survive' } },-- racial: breaks fear, charm, sleep
   { 1, 'LTRT', Y, 'spell', 'Blessing of Protection' },                     -- on yourself or a friend (you can't attack under it)
   { 1, 'LTRT', B, 'spell', 'Blessing of Freedom' },                        -- snares and roots
   -- LT + RT + D-pad: between fights
-  { 1, 'LTRT', U, 'macro', 'Stone' },                                      -- the right weapon stone, straight onto the weapon
+  { 1, 'LTRT', U, 'item', 6948 },                                          -- Hearthstone (from set 2)
   { 1, 'LTRT', R, 'macro', 'Polestar' },                                   -- guide on/off
-  { 1, 'LTRT', L, 'item', ELIXIRS },                                       -- best strength elixir in the bags
-  { 1, 'LTRT', D, 'macro', 'Sleep' },                                      -- Cozy Sleeping Bag, dropped at his feet
+  { 1, 'LTRT', L, 'spell', 'Find Herbs' },                                 -- from set 2 (his own elixir button freed, v16)
+  { 1, 'LTRT', D, 'spell', 'Redemption' },                                 -- from set 2
   -- bare D-pad: blessings (target a passer-by and tap; no target = yourself) and the view
   { 1, 'none', U, 'spell', 'Blessing of Kings' },
   { 1, 'none', R, 'spell', 'Blessing of Might' },
@@ -230,12 +234,9 @@ LAYOUTS.PALADIN = {
   { 1, 'none', D, 'macro', 'Scenic' },                                     -- scenic mode, sheet 33
   -- SET 2 (LB+RB, D-pad right): town, travel, camp and the rare ones.
   { 2, 'none', U, 'spell', { 'Summon Charger', 'Summon Warhorse' } },     -- mount (40)
-  { 2, 'none', R, 'spell', 'Redemption' },
   { 2, 'none', L, 'spell', 'Divine Intervention' },                        -- 30
   { 2, 'none', D, 'spell', 'Sense Undead' },
-  { 2, 'LT', A, 'item', 6948 },                                            -- Hearthstone
   { 2, 'LT', X, 'spell', 'Seal of the Crusader' },                         -- fills only once Holy Shock has RT + right (rule 5: no doubles)
-  { 2, 'LT', B, 'macro', 'Mastercraft' },                                  -- professions window
   { 2, 'LT', L, 'spell', 'Turn Undead' },                                  -- 24
   { 2, 'RT', X, 'spell', 'Hammer of Wrath' },                              -- 44: under 20% health
   { 2, 'RT', Y, 'spell', 'Repentance' },                                   -- not in Whiter's build; fills if he ever takes it
@@ -248,7 +249,6 @@ LAYOUTS.PALADIN = {
   { 2, 'LTRT', X, 'macro', 'Campfire' },                                   -- camp, each dropped at his feet
   { 2, 'LTRT', Y, 'macro', 'Candle' },
   { 2, 'LTRT', B, 'macro', 'Chair' },
-  { 2, 'LTRT', A, 'spell', 'Find Herbs' },
   { 2, 'LTRT', D, 'spell', 'First Aid' },
   { 2, 'LTRT', R, 'spell', 'Cooking' },
   { 2, 'LTRT', L, 'spell', 'Fishing' },
@@ -1009,6 +1009,11 @@ local function apply()
   -- New layout version: take the add-on's own buttons off; his stay where they are.
   local moved = 0
   if db.layoutV ~= V then
+    -- v16: his own elixir button on set 1 LT+RT left gives way to Find Herbs (Bowgull approved the swap, 2026-12-15)
+    if playerClass() == 'PALADIN' and V == 16 then
+      local s = slotOf(1, 'LTRT', L)
+      if db.his[s] then db.his[s] = nil; if HasAction(s) then PickupAction(s); ClearCursor() end end
+    end
     for s in pairs(db.mine) do if HasAction(s) then PickupAction(s); ClearCursor(); moved = moved + 1 end; db.mine[s] = nil end
     db.layoutV = V
   end
@@ -1306,7 +1311,7 @@ local PX = 1080 / 768
 -- on the 55" TV (ergonomic minimum 16), so tooltips must not shrink much; bag icons read fine smaller. Bags 79% -> 70%
 -- (top kept at y 12: anchor 113 -> 101), a stack that still doesn't fit shrinks to at most 90% of its size (tipMin),
 -- the bottom stops 8 px above the XP bar (1056), and the compare gap is 6 px (was 12; Blizzard's own is ~2-4).
-local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 101, 0.70 }, tip = 0.90, tipMin = 0.81, tipAt = { 1433, 480 }, bottom = 1048, gap = 6 }
+local AHL = { ah = { 2, 67, 1.05 }, bags = { 1440, 101, 0.70 }, tip = 0.90, tipMin = 0.81, tipAt = { 1433, 480 }, bottom = 1048, gap = 6, overUp = 41 }
 local ahLayoutOn, saved = false, {}
 local TIPS = {}   -- the tooltip frames we move (filled as they're hooked)
 -- TV pixels -> a frame's own SetPoint units at scale s (also right when the game's UI scale is not 1)
@@ -1375,9 +1380,11 @@ local function solidTip(t) if t and t.NineSlice and t.NineSlice.SetCenterColor t
 -- A two-hander compared with a main hand and an off hand shows two "Equipped" boxes; the first one's "if you replace
 -- these items" already sums both (Bowgull 2026-11-27: three boxes ran off the screen), so the second is hidden.
 -- The auction house stack's spot, one per tooltip (an item's link, else its first line, e.g. a price). The AH hides and
--- re-shows its tooltip ~5 times a second while the lines fill in, so the spot only ever moves one way per tooltip:
--- further left, from under the bags to left of them, item beside the Equipped box. It never flips back (Bowgull
+-- re-shows its tooltip ~5 times a second while the lines fill in, so the spot is decided once per tooltip (Bowgull
 -- 2026-11-27: "still kind of buggy"; a spot wiped on every hide and a bottom check that read a stale position blinked).
+-- Two spots, neither on the auction window (Bowgull 2026-12-15, "This is broke": the stack used to go left of the bags
+-- when it was too tall, right onto the prices; sheet omashu/wow/62): gear goes over the bags, the item on top and what
+-- he wears under it; everything else goes under the bags, or over them too when it doesn't fit there.
 local spot = {}
 local function spotFor()
   local link = GameTooltip and GameTooltip.GetItem and select(2, GameTooltip:GetItem())
@@ -1392,8 +1399,28 @@ local function twoHander(t)
   local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
   return loc == 'INVTYPE_2HWEAPON'
 end
+-- A compare box left over from the last piece of gear: empty, or up for something nobody wears (Bowgull 2026-12-14: an
+-- empty black box over the auction prices, and the stack too tall for its spot under the bags because of it).
+-- An empty one is only closed a frame later (quick = false): the game may still be filling it in.
+local function dropStale(quick)
+  local item = nil
+  for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip' }) do local t = rawget(_G, n); if t and t:IsShown() then item = item or t end end
+  local link = item and item.GetItem and select(2, item:GetItem())
+  local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
+  local notGear = loc == '' or loc == 'INVTYPE_NON_EQUIP' or loc == 'INVTYPE_NON_EQUIP_IGNORE'
+  for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
+    local t = rawget(_G, n)
+    if t and t:IsShown() and (notGear or (not quick and t.NumLines and t:NumLines() == 0)) then t:Hide(); t:ClearAllPoints() end
+  end
+end
+local function isGear(t)
+  local link = t and t.GetItem and select(2, t:GetItem())
+  local loc = link and GetItemInfoInstant and select(4, GetItemInfoInstant(link))
+  return loc and loc ~= '' and not loc:find('^INVTYPE_NON_EQUIP') and loc ~= 'INVTYPE_BAG' and loc ~= 'INVTYPE_QUIVER' or false
+end
 local lastFit = ''   -- what the AH fit check last saw (the tip probe records it)
 local function placeTips(quick)   -- quick: at the moment the game shows it, sizes may still be the last item's: decide nothing new
+  dropStale(quick)
   local x, y, limit, s = AHL.tipAt[1], AHL.tipAt[2], 1910, AHL.tip
   local panel = panelOn and openPanel()
   if panel and not ahLayoutOn then
@@ -1407,7 +1434,7 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
   -- the stack's right edge lines up with the bag window's right edge, just under it, so a wide one grows left.
   -- 2026-11-27, later ("too far to the right"): left edges level with the bag window instead; a tooltip too wide to fit
   -- from there moves left only as far as it must to stay 10 px inside the screen.
-  local side, bags = 'LEFT', rawget(_G, 'KroGamepadBagsFrame')
+  local over, bags = false, rawget(_G, 'KroGamepadBagsFrame')
   if ahLayoutOn and bags and bags:IsShown() and bags:GetLeft() then
     local bLeft, _, _, bBottom = px(bags)
     if bLeft then
@@ -1419,15 +1446,16 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       local sp = spotFor()
       if not quick then sp.x = math.min(sp.x or bLeft, bLeft, 1910 - widest) end
       x, y = sp.x or bLeft, bBottom + 34   -- (the bag window's footer hangs ~26 px below its edge)
-      -- No room under the bags for the whole stack (tall bags, a two-hander's Equipped boxes; Bowgull 2026-11-27 at the
-      -- game's own auction window): the stack goes left of the bag window instead, tops level, growing left.
       -- The stack's height at scale 1 (boxes) plus its fixed gaps (the Equipped tab, the gap between boxes). If it
-      -- doesn't fit above the XP bar at full size, it shrinks just enough, down to tipMin; past that it goes left.
+      -- doesn't fit above the XP bar at full size, it shrinks just enough, down to tipMin; past that it goes over the bags.
+      local _, bTop = px(bags)
+      local overY = bTop - AHL.overUp
+      if isGear(rawget(_G, 'GameTooltip')) then sp.over, sp.gear = true, true end
       if not quick then
         -- 2026-11-28 (Bowgull: "some work and some do not ... the math is incorrect somewhere"): only boxes really on
         -- screen count (visible, not faded), the auction house's own tooltip before the bags' one, and one bad reading
         -- never decides: the AH redraws ~5 times a second and can show a compare box for an instant. Two readings
-        -- in a row that don't fit send it left; three that fit bring it back under the bags.
+        -- in a row that don't fit send it over the bags; three that fit bring it back under them.
         local ue, boxes, fixed, item = UIParent:GetEffectiveScale(), 0, 0, nil
         local function seen(t) return t and t.IsVisible and t:IsVisible() and t.GetHeight and (t:GetHeight() or 0) > 1 and (not t.GetAlpha or t:GetAlpha() > 0.05) end
         for _, n in ipairs({ 'GameTooltip', 'NotGameTooltipKroGamepadBags' }) do
@@ -1443,43 +1471,43 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
         local fit = boxes > 0 and (AHL.bottom - y - fixed) / boxes or s
         if fit < AHL.tipMin then
           sp.bad = (sp.bad or 0) + 1; sp.good = 0
-          if sp.bad >= 2 then sp.left = true end
+          if sp.bad >= 2 then sp.over = true end
         else
           sp.good = (sp.good or 0) + 1; sp.bad = 0
-          if sp.left and sp.good >= 3 then sp.left = false end
-          if fit < s then sp.s = math.min(sp.s or s, fit) end
+          if sp.over and not sp.gear and sp.good >= 3 then sp.over = false end
+          if fit < s and not sp.over then sp.s = math.min(sp.s or s, fit) end
         end
+        local high = boxes > 0 and (AHL.bottom - overY - fixed) / boxes or s
+        if sp.over and high < s then sp.overS = math.min(sp.overS or s, math.max(0.6, high)) end
         local hs = {}
         for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip', 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
           local t = rawget(_G, n); hs[#hs + 1] = n:sub(1, 8) .. '=' .. ((t and t:IsShown() and t.GetHeight) and string.format('%d', (t:GetHeight() or 0) * ue * PX) or 'off')
         end
         local _, bTop2 = px(bags)
-        lastFit = string.format('FIT bags %d-%d y=%d boxes=%d fixed=%d fit=%.2f left=%s s=%s | %s', bTop2 or -1, bBottom or -1, y, boxes, fixed, fit, tostring(sp.left), tostring(sp.s), table.concat(hs, ' '))
+        lastFit = string.format('FIT bags %d-%d y=%d boxes=%d fixed=%d fit=%.2f over=%s s=%s | %s', bTop2 or -1, bBottom or -1, y, boxes, fixed, fit, tostring(sp.over), tostring(sp.s), table.concat(hs, ' '))
       end
-      s = sp.s or s
-      if sp.left then
-        local _, bTop = px(bags)
-        side, x, y = 'RIGHT', bLeft - 8, bTop
-      end
+      if sp.over then
+        over, s = true, sp.overS or s
+        x, y = (sp.x and sp.x < bLeft) and sp.x or bLeft + 6, overY   -- further left only when it would leave the screen
+      else s = sp.s or s end
     end
   end
-  local anchor = side == 'RIGHT' and 'TOPRIGHT' or 'TOPLEFT'
   local main
   for _, n in ipairs({ 'NotGameTooltipKroGamepadBags', 'GameTooltip' }) do
     local t = rawget(_G, n)
     if t and t:IsShown() then
       if panel and not ahLayoutOn then s = math.max(0.6, math.min(1.0, (limit - x) / (math.max(1, t:GetWidth()) * PX))) end
       keep(t); t:SetScale(s); t:ClearAllPoints()
-      t:SetPoint(anchor, UIParent, 'TOPLEFT', U(x, s), -U(y, s))
+      t:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', U(x, s), -U(y, s))
       if ahLayoutOn then solidTip(t) end
       main = main or t
     end
   end
   -- What you're wearing on top, the item under it (Bowgull 2026-11-27, as in the bags): the "Equipped" boxes take the
   -- spot, pushed down by their tab so it sits flush at the stack's top-left; the item goes under the last one.
-  -- No compare box: the item stays at the spot.
+  -- No compare box: the item stays at the spot. Over the bags at the auction house the item itself is on top (sheet 62).
   if not main then return end
-  local prev
+  local prev = over and main or nil
   local only1 = twoHander(main)
   for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
     local t = rawget(_G, n)
@@ -1488,31 +1516,11 @@ local function placeTips(quick)   -- quick: at the moment the game shows it, siz
       keep(t); t:SetScale(main:GetScale())
       local ms = main:GetScale()
       if ahLayoutOn then solidTip(t) end
-      if not prev then t:ClearAllPoints(); t:SetPoint(anchor, UIParent, 'TOPLEFT', U(x, ms), -U(y + tabPx(t), ms)); prev = t
-      elseif under(t, prev, U(tabPx(t), ms), side) then prev = t end
+      if not prev then t:ClearAllPoints(); t:SetPoint('TOPLEFT', UIParent, 'TOPLEFT', U(x, ms), -U(y + tabPx(t), ms)); prev = t
+      elseif under(t, prev, U(tabPx(t) + (over and 4 or 0), ms)) then prev = t end
     end
   end
-  if prev then
-    under(main, prev, U(ahLayoutOn and AHL.gap or 12, main:GetScale()), side)
-    -- still runs off the bottom: the item goes left of the Equipped box, tops level (Bowgull: "options 2 and 3").
-    -- Worked out from the heights, not read back from the screen: a frame just moved still reports its old spot.
-    local sp, ue = ahLayoutOn and spotFor(), UIParent:GetEffectiveScale()
-    if sp and not quick and not sp.left and not sp.beside then
-      local h = function(t) return (t:GetHeight() or 0) * t:GetScale() * ue * PX end
-      local bottom = y + h(main) + AHL.gap
-      for _, n in ipairs({ 'ShoppingTooltip1', 'ShoppingTooltip2' }) do
-        local t = rawget(_G, n)
-        if t and t.IsVisible and t:IsVisible() and (t:GetHeight() or 0) > 1 and not (only1 and n == 'ShoppingTooltip2') then bottom = bottom + tabPx(t) + h(t) end
-      end
-      if bottom > AHL.bottom + 2 then sp.besideBad = (sp.besideBad or 0) + 1 else sp.besideBad = 0 end   -- two readings in a row, as above
-      if (sp.besideBad or 0) >= 2 then sp.beside = true end
-    end
-    if sp and sp.beside and not sp.left then
-      local first = rawget(_G, 'ShoppingTooltip1')
-      local fl, ft = first and px(first)
-      if fl then local ms = main:GetScale(); main:ClearAllPoints(); main:SetPoint('TOPRIGHT', UIParent, 'TOPLEFT', U(fl - 12, ms), -U(ft, ms)) end
-    end
-  end
+  if prev and not over then under(main, prev, U(ahLayoutOn and AHL.gap or 12, main:GetScale())) end
 end
 -- Bags open on their own (Bowgull 2026-11-26: "when I'm in my bags the tooltip is in a terrible spot", it sat on the bag
 -- window's items): the bag add-on's item tooltip goes just left of the bag window, tops level, the "Equipped" compare under

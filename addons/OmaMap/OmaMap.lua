@@ -499,10 +499,21 @@ function M.hoverTip(t)
     else t:SetPoint('TOPRIGHT', Minimap, 'TOPLEFT', px(WOOD_RIGHT), -px(apronBottom() + 24)) end
   end)
 end
+-- the new-buff pop-up sat on the bags at the auction house (Bowgull 2026-12-14): while the bags or the auction window are
+-- open it stays away. Pointing at a buff still shows its tooltip (that one is GameTooltip).
+local function bagsUp()
+  for _, n in ipairs({ 'KroGamepadBagsFrame', 'ImprovedForeverAuctionBuy' }) do
+    local f = rawget(_G, n); if f and f.IsShown and f:IsShown() then return true end
+  end
+  return false
+end
+local function popAway(t) if bagsUp() and t:IsShown() then t:Hide() end end
+M.popAway = popAway
 local function hookBuffTip()
   local t = rawget(_G, 'BuffFrameTooltip')
   if t and not M.tipHooked and hooksecurefunc then
     M.tipHooked = true
+    if t.HookScript then t:HookScript('OnShow', popAway); t:HookScript('OnUpdate', popAway) end   -- OnUpdate runs only while it is up (4 s)
     hooksecurefunc(t, 'SetOwner', function(self, owner)
       M.buffTip(self); M.edge(self, auraKind(owner) or 'buff')
       local g = rawget(_G, 'GameTooltip')               -- a pointing tooltip already up moves under the new pop-up
@@ -514,6 +525,48 @@ local function hookBuffTip()
     M.hoverHooked = true
     hooksecurefunc(g, 'SetOwner', function(self, owner) local k = auraKind(owner); if k then M.hoverTip(self) end; M.edge(self, k) end)
   end
+end
+
+-- ---- in a group the game lists everyone's quest progress on a mob, and the box grew up over the damage meter (Bowgull
+-- 2026-12-14). Only his own progress stays: the other players' rows go, the name over his own goes too, and a quest only
+-- the others have goes whole. Worked out once per tooltip; text the game keeps secret leaves the box as it is.
+local planFor, plan
+local function mine(text, me)
+  text = text:gsub('|c%x%x%x%x%x%x%x%x', ''):gsub('|r', ''):gsub('^%s+', ''):gsub('%s+$', '')
+  return text == me or text:sub(1, #me + 1) == me .. ' ' or me:sub(1, #text + 1) == text .. ' '
+end
+local function questPlan(data)
+  local T, me, hide = Enum.TooltipDataLineType, UnitName('player'), {}
+  if type(me) ~= 'string' or secret(me) or me == '' or type(data.lines) ~= 'table' then return hide end
+  local quest, others, isMine = {}, false, true     -- the rows of the quest being read
+  local function close() if others and not quest.mine then for _, r in ipairs(quest) do hide[r] = true end end end
+  for _, r in ipairs(data.lines) do
+    local k = r.type
+    if secret(k) then return {} end
+    if k == T.QuestTitle then close(); quest, others, isMine = { r }, false, true
+    elseif k == T.QuestPlayer then
+      if secret(r.leftText) or type(r.leftText) ~= 'string' or r.leftText == '' then return {} end
+      others, isMine = true, mine(r.leftText, me); hide[r] = true
+      if isMine then quest.mine = true end
+    elseif k == T.QuestObjective then quest[#quest + 1] = r; if not isMine then hide[r] = true end end
+  end
+  close(); return hide
+end
+function M.questRow(tip, row)
+  if tip ~= rawget(_G, 'GameTooltip') or not IsInGroup() or secret(row) then return end
+  local info = tip.processingInfo
+  local data = type(info) == 'table' and not secret(info) and info.tooltipData
+  if type(data) ~= 'table' or secret(data) then return end
+  if data ~= planFor then
+    local good, h = pcall(questPlan, data); planFor, plan = data, good and h or {}
+  end
+  if plan[row] then return true end
+end
+local function hookQuestRows()
+  local P, T = rawget(_G, 'TooltipDataProcessor'), Enum and Enum.TooltipDataLineType
+  if M.questHooked or not (P and P.AddLinePreCall and T and T.QuestTitle and T.QuestPlayer and T.QuestObjective) then return end
+  M.questHooked = true
+  for _, k in ipairs({ T.QuestTitle, T.QuestPlayer, T.QuestObjective }) do P.AddLinePreCall(k, M.questRow) end
 end
 
 -- ---- clock: local time, 12-hour, no AM/PM, changes at once on the minute
@@ -702,7 +755,7 @@ ev:SetScript('OnEvent', function(_, e, arg)
   if e == 'ADDON_LOADED' then if arg == 'Blizzard_TimeManager' then M.fadeAll() end; return end
   if e == 'UI_SCALE_CHANGED' or e == 'DISPLAY_SIZE_CHANGED' then M.place(); return end
   M.night = M.isNight()
-  M.place(); M.shape(); M.fadeAll(); M.refade(); M.zoneText(); M.sweep(); hookBuffTip()
+  M.place(); M.shape(); M.fadeAll(); M.refade(); M.zoneText(); M.sweep(); hookBuffTip(); hookQuestRows()
 end)
 if hooksecurefunc then
   if Minimap.HookScript then

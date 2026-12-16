@@ -423,6 +423,33 @@ local function bagEdge(w)
   local b = w.bags; local e = (b.GetEffectiveScale and b:GetEffectiveScale() or 1) * PXT
   return b:GetLeft() * e, 1080 - b:GetBottom() * e
 end
+local function tv(f) local p = f.pts[1]; local e = PXT * (f.scale or 1); return p[4] * e, p[3] == 'BOTTOMLEFT' and 1080 - p[5] * e or -p[5] * e end
+local function overBags(w, msg)   -- the item itself at the top, over the bag window, never left of it
+  local x, y = tv(w.tip); local b = w.bags; local e = (b.GetEffectiveScale and b:GetEffectiveScale() or 1) * PXT
+  ok(w.tip.pts[1][1] == 'TOPLEFT' and math.abs(x - (b:GetLeft() * e + 6)) < 0.5 and math.abs(y - (1080 - b:GetTop() * e - 41)) < 0.5, (msg or 'over the bags') .. ': ' .. x .. ',' .. y)
+end
+local function underBags(w, f, msg) local _, btm = bagEdge(w); local _, y = tv(f); ok(f.pts[1][1] == 'TOPLEFT' and y > btm, (msg or 'under the bags') .. ': ' .. y) end
+tests['auction house: gear goes over the bags, item on top, worn pieces under it, nothing on the prices (Bowgull 2026-12-15, "This is broke")'] = function()
+  local w, c1, c2 = ahTips()
+  w.bags.t, w.bags.h = 740, 450
+  w.tip.h, c1.h, c2.h = 252 / 1.0 / PXT / 0.9, 215 / PXT / 0.9, 232 / PXT / 0.9   -- his three ring boxes, as measured on the TV
+  w.tip.GetItem = function() return 'Cerulean Ring of the Boar', 'item:11985' end
+  for _, f in ipairs({ w.tip, c1, c2 }) do   -- these three really move when they're placed, as in the game
+    f.SetPoint = function(self, p, rel, rp, x, y) self.pts[#self.pts + 1] = { p, rel, rp, x, y }; self.l = x; self.t = rp == 'BOTTOMLEFT' and y or 768 / self.scale + y end
+  end
+  local was = _G.GetItemInfoInstant; _G.GetItemInfoInstant = function() return 11985, 'Armor', '', 'INVTYPE_FINGER' end
+  GameTooltip.hooks.OnShow()                      -- at once, not after a blink somewhere else
+  overBags(w, 'the first time it shows')
+  for _ = 1, 6 do OmaPadPutTipsForTest(); overBags(w, 'and it stays') end
+  c1.shown, c2.shown = false, false; OmaPadPutTipsForTest(); overBags(w, 'a redraw without the worn pieces does not move it')
+  c1.shown, c2.shown = true, true; OmaPadPutTipsForTest()
+  _G.GetItemInfoInstant = was
+  local edge = select(1, bagEdge(w))
+  local y = { select(2, tv(w.tip)), (select(2, tv(c1))), (select(2, tv(c2))) }
+  ok(y[1] < y[2] and y[2] < y[3], 'item, then the worn ones: ' .. table.concat(y, ' '))
+  for n, f in pairs({ item = w.tip, one = c1, two = c2 }) do ok((tv(f)) >= edge, n .. ' is right of the auction window') end
+  ok(y[3] + c2.h * c2.scale * PXT <= 1048, 'above the XP bar')
+end
 tests['auction house: the Equipped boxes go on top under the bags, right-aligned, the item under the last one'] = function()
   local w, c1, c2 = ahTips()
   OmaPadPutTipsForTest()
@@ -444,6 +471,19 @@ tests['auction house: no compare box, the item tooltip sits under the bags, righ
   ok(m[1] == 'TOPLEFT' and math.abs(m[4] - r / PXT / 0.9) < 0.01 and math.abs(m[5] + (btm + 34) / PXT / 0.9) < 0.01, 'under the bags, left edges level')
   ok(c1.pts[1][1] == 'CENTER', 'compare boxes untouched')
 end
+tests['auction house: an empty Equipped box is put away, and any Equipped box on something nobody wears'] = function()
+  local w, c1, c2 = ahTips()
+  for _, c in ipairs({ c1, c2 }) do c.Hide = function(self) self.shown = false end; c.NumLines = function(self) return self.lines or 5 end end
+  c1.lines = 0; OmaPadPutTipsForTest()
+  ok(not c1.shown and c2.shown, 'the empty one goes, the filled one stays')
+  c1.shown = true; c1.lines = 5; OmaPadPutTipsForTest(); ok(c1.shown, 'a filled one on gear stays')
+  local was = GetItemInfoInstant
+  w.tip.GetItem = function() return 'Minor Wizard Oil', 'item:20744' end
+  _G.GetItemInfoInstant = function() return 20744, '', '', 'INVTYPE_NON_EQUIP_IGNORE' end
+  OmaPadPutTipsForTest(); _G.GetItemInfoInstant = was
+  ok(not c1.shown and not c2.shown, 'oil: both go')
+  ok(w.tip.pts[1][1] == 'TOPLEFT', 'and its tooltip sits under the bags')
+end
 tests['auction house: a two-hander shows one Equipped box (the first sums both hands)'] = function()
   local w, c1, c2 = ahTips()
   local hidden = false; c2.Hide = function() hidden = true; c2.shown = false end
@@ -452,8 +492,7 @@ tests['auction house: a two-hander shows one Equipped box (the first sums both h
   OmaPadPutTipsForTest()
   _G.GetItemInfoInstant = was
   ok(hidden, 'second Equipped box hidden')
-  local m = w.tip.pts[1]
-  ok(m[3] == 'BOTTOMLEFT' and math.abs(m[4] - c1.l) < 0.01, 'item tooltip straight under the first box')
+  overBags(w); ok(c1.pts[1][3] == 'BOTTOMLEFT' and math.abs(c1.pts[1][4] - w.tip.l) < 0.01, 'the one Equipped box straight under the item')
 end
 tests['auction house: a stack a little too tall shrinks just enough to end above the XP bar, never below 90%'] = function()
   local w, c1, c2 = ahTips(); c1.h, c2.h = 100, 100   -- 2026-11-28: his Mining Pick + Farmer's Shovel case
@@ -465,35 +504,32 @@ tests['auction house: a stack a little too tall shrinks just enough to end above
   local total = (c1.h + c2.h + w.tip.h) * s * e + 2 * (28 + 6)
   ok(math.abs(btm + 34 + total - 1048) < 1, 'ends at the XP bar line: ' .. tostring(btm + 34 + total))
 end
-tests['auction house: a stack far too tall keeps its size and goes left of the bags'] = function()
+tests['auction house: a stack far too tall keeps its size and goes over the bags'] = function()
   local w, c1, c2 = ahTips(); c1.h, c2.h = 200, 200
   OmaPadPutTipsForTest(); OmaPadPutTipsForTest()   -- two readings (the AH redraws ~5 times a second)
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'left of the bags'); ok(w.tip.scale == 0.9, 'full size: ' .. tostring(w.tip.scale))
+  overBags(w); ok(w.tip.scale == 0.9, 'full size: ' .. tostring(w.tip.scale))
 end
-tests['auction house: a compare box shown for one instant does not send the stack left (Bowgull 2026-11-28: "some work and some do not")'] = function()
+tests['auction house: a compare box shown for one instant does not send the stack over the bags (Bowgull 2026-11-28: "some work and some do not")'] = function()
   local w, c1, c2 = ahTips(); hidden = false
   c2.h = 400                                   -- the second box flashes up for one redraw, far too tall
   OmaPadPutTipsForTest()
   c2.shown = false                             -- then it's gone: the real stack fits
   OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPLEFT', 'still under the bags: ' .. tostring(c1.pts[1][1]))
+  underBags(w, c1, 'still under the bags')
 end
-tests['auction house: sent left by two bad readings, it comes back under the bags after three that fit'] = function()
+tests['auction house: sent over the bags by two bad readings, it comes back under the bags after three that fit'] = function()
   local w, c1, c2 = ahTips(); c2.h = 400
   OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'two readings that don\'t fit: left of the bags')
+  overBags(w, 'two readings that don\'t fit')
   c2.shown = false
   OmaPadPutTipsForTest(); OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPLEFT', 'three that fit: back under the bags')
+  underBags(w, c1, 'three that fit: back under the bags')
 end
-tests['auction house: tall bags, no room under them: the stack goes left of the bags, tops level'] = function()
-  local w, c1 = ahTips()
+tests['auction house: tall bags, no room under them: the stack goes over the bags'] = function()
+  local w = ahTips()
   w.bags.t, w.bags.h = 740, 640   -- the bag window reaches near the bottom of the screen
   OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
-  local e = PXT
-  local p = c1.pts[1]
-  ok(p[1] == 'TOPRIGHT', 'right edge anchored: grows left')
-  ok(math.abs(p[4] - (900 * 0.70 * e - 8) / PXT / 0.9) < 0.01, '8 px left of the bag window')
+  overBags(w)
 end
 tests['auction house: the spot holds against single readings (the AH re-shows it ~5 times a second)'] = function()
   local w, c1 = ahTips()
@@ -502,13 +538,13 @@ tests['auction house: the spot holds against single readings (the AH re-shows it
   ok(c1.pts[1][1] == 'TOPLEFT', 'short: under the bags')
   w.tip.h = 900                                   -- the lines fill in: no room under the bags
   OmaPadPutTipsForTest(); OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'tall: left of the bags')
+  overBags(w, 'tall: over the bags')
   w.tip.h = 120                                   -- a refresh measures it short again
   OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPRIGHT', 'same item: one short reading does not flip it back')
+  overBags(w, 'same item: one short reading does not flip it back')
   link = 'item:2'                                 -- another item gets its own spot
   OmaPadPutTipsForTest()
-  ok(c1.pts[1][1] == 'TOPLEFT', 'next item: decided afresh')
+  underBags(w, c1, 'next item: decided afresh')
 end
 tests['auction house: placed the moment the game shows it, without deciding on the last item\'s size'] = function()
   local w, c1 = ahTips()

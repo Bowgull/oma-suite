@@ -2,6 +2,8 @@
 --   time|change|gold after|kind|name|item id|count|item class|extra          (copper; time is seconds since 1970)
 -- Kinds: start, stop (a play session), away (changed while this was not watching), loot, quest, vendor, buy, buyback,
 -- repair, train, flight, sale, refund, mail, sent, postage, cod, ahbuy, ahfee, ah, trade, npc, other.
+-- Two kinds move goods, not gold, so their change is 0 (2026-12-14): posted (put up at the auction house; extra is the
+-- price each) and expired (back out of the mail unsold; extra is "cancelled" when he took it down himself).
 -- sale's extra is "deposit returned,auction house cut". sent's extra is the gold sent, without the postage.
 -- How a change gets its kind: the game only says "your gold changed", so actions leave hints (with the amount when it is
 -- known), and the change is matched to a hint just after it happens. It only listens: no window, no chat, no buttons.
@@ -17,10 +19,14 @@ local function clean(v)
 end
 local function unit(u) local n = UnitName(u); return not locked(n) and n or nil end
 
+-- each line also goes to the phone as it happens (OmaChat carries it); the save stays the full record
+local function tell(line, again) if type(OmaChatGold) == "function" then pcall(OmaChatGold, line, again) end end
+
 local function write(t, delta, after, kind, d)
   d = d or {}
   local line = table.concat({ t, delta, after, kind, clean(d.n), clean(d.id), clean(d.c), clean(d.k), clean(d.x) }, "|")
-  table.insert(db.log, (line:gsub("|+$", "")))
+  line = line:gsub("|+$", "")
+  table.insert(db.log, line); tell(line)
 end
 
 -- sign: 1 gold in, -1 gold out, nil either. amount: the exact change, when known. loose: may match without the amount.
@@ -58,6 +64,7 @@ local function settle(p)
     if lootAt == #db.log and lootFrom and p.t - lootFrom.t <= LOOT_RUN then
       lootFrom.sum = lootFrom.sum + p.delta
       db.log[lootAt] = table.concat({ lootFrom.t, lootFrom.sum, p.after, "loot" }, "|")
+      tell(db.log[lootAt], true)
       return
     end
     write(p.t, p.delta, p.after, kind)
@@ -72,7 +79,9 @@ local function changed()
   if not started then return end
   local after = GetMoney()
   local delta = after - db.last
-  if delta == 0 then return end
+  -- A logout wipes the game's answers first, so the purse reads 0 (seen 2026-12-12). That is not him losing everything.
+  -- If he really spent his last copper, the next change still adds up, because it counts from db.last.
+  if delta == 0 or after == 0 then return end
   db.last = after
   local w = { merchant = open.merchant, trainer = open.trainer, mail = open.mail, ah = open.ah, npc = open.npc }
   w.repair = w.merchant and InRepairMode and InRepairMode() or false
@@ -87,6 +96,7 @@ local function start()
   db.v, db.log = 1, type(db.log) == "table" and db.log or {}
   db.name, db.realm = unit("player"), GetRealmName and GetRealmName() or nil
   local money = GetMoney()
+  if money == 0 and type(db.last) == "number" then money = db.last end   -- not readable yet: the next change catches up
   if type(db.last) == "number" and db.last ~= money then write(time(), money - db.last, money, "away") end
   db.last, started = money, true
   write(time(), 0, money, "start")
@@ -142,11 +152,28 @@ local function mailMoney(i)
   elseif canReply then hint("mail", 1, money, { n = sender }, 15)
   else hint("refund", 1, money, { n = subject }, 15) end
 end
+-- goods that come back unsold: known by the mail's subject, in the game's own words for this language
+local back = {}
+local function starts(subject, words)
+  local head = type(words) == "string" and words:match("^(.-)%%s")
+  return head and head ~= "" and subject:sub(1, #head) == head or false
+end
+local function mailBack(i)
+  local _, _, _, subject = GetInboxHeaderInfo(i)
+  if locked(subject) or type(subject) ~= "string" or not GetInboxItem then return end
+  local off = starts(subject, AUCTION_REMOVED_MAIL_SUBJECT)
+  if not off and not starts(subject, AUCTION_EXPIRED_MAIL_SUBJECT) then return end
+  local name, id, _, count = GetInboxItem(i, 1)
+  if locked(id) or not id then return end
+  local d = item(id, count); d.n, d.x = d.n or name, off and "cancelled" or nil
+  table.insert(back, { at = GetTime(), d = d })
+end
 hook(nil, "TakeInboxMoney", mailMoney)
-hook(nil, "AutoLootMailItem", mailMoney)
+hook(nil, "AutoLootMailItem", function(i) mailMoney(i); mailBack(i) end)
 hook(nil, "TakeInboxItem", function(i)
   local _, _, sender, _, _, cod = GetInboxHeaderInfo(i)
   if cod and cod > 0 then hint("cod", -1, -cod, { n = sender }, 15) end
+  mailBack(i)
 end)
 hook(nil, "SendMail", function(to)
   local gold, post = GetSendMailMoney and GetSendMailMoney() or 0, GetSendMailPrice and GetSendMailPrice() or 0
@@ -160,17 +187,34 @@ hook(C_AuctionHouse, "PlaceBid", function(id, amount)
   hint("ahbuy", -1, amount and -amount, item(key and key.itemID, ok and type(info) == "table" and info.quantity or nil), 15, false)
 end)
 hook(C_AuctionHouse, "ConfirmCommoditiesPurchase", function(id, n) hint("ahbuy", -1, nil, item(id, n)) end)
-local function posted(where, _, n)
+-- what he puts up is only written once the game says the auction is there: a post can still fail
+local up
+local function posted(where, n, each)
   local ok, id = pcall(C_Item.GetItemID, where)
-  hint("ahfee", -1, nil, item(ok and id or nil, n))
+  local d = item(ok and id or nil, n)
+  hint("ahfee", -1, nil, d)
+  up = ok and id and each and { at = GetTime(), d = { n = d.n, id = id, c = n, k = d.k, x = each } } or nil
 end
-hook(C_AuctionHouse, "PostItem", posted)
-hook(C_AuctionHouse, "PostCommodity", posted)
+for _, name in ipairs({ "PostItem", "ConfirmPostItem" }) do
+  hook(C_AuctionHouse, name, function(where, _, n, bid, buyout) posted(where, n, buyout or bid) end)
+end
+for _, name in ipairs({ "PostCommodity", "ConfirmPostCommodity" }) do
+  hook(C_AuctionHouse, name, function(where, _, n, each) posted(where, n, each) end)
+end
 hook(C_AuctionHouse, "CancelAuction", function() hint("ahfee", -1) end)
 
 -- ---------- events ----------
 local partner
 local ON = {
+  AUCTION_HOUSE_AUCTION_CREATED = function()
+    if started and up and GetTime() - up.at < 20 then write(time(), 0, db.last, "posted", up.d) end
+    up = nil
+  end,
+  MAIL_SUCCESS = function()
+    local b = table.remove(back, 1)
+    if started and b and GetTime() - b.at < 20 then write(time(), 0, db.last, "expired", b.d) end
+  end,
+  MAIL_FAILED = function() table.remove(back, 1) end,
   PLAYER_ENTERING_WORLD = start, PLAYER_LOGOUT = stop, PLAYER_MONEY = changed,
   CHAT_MSG_MONEY = function() hint("loot", 1, nil, nil, 1.5) end,
   QUEST_TURNED_IN = function(id, _, money)

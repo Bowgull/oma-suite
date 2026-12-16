@@ -1,0 +1,10 @@
+## Interface: 16001, 16002, 16003, 16100, 16101, 16200
+## Title: OmaScan
+## Notes: ImprovedForever's Scan as a light scan (one row per item), handed to Cheap Upgrades too.
+## Version: 5
+## SavedVariables: OmaScanDB
+## Dependencies: ImprovedForever, ImprovedForever_Auction
+## OptionalDeps: CheapUpgrades, auxForever_AppData
+
+OmaScan.lua
+ExactPrice.lua

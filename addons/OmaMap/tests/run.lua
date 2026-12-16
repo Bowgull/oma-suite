@@ -276,6 +276,15 @@ tests['buff tooltip: the new-buff tooltip goes under the clock, right edges leve
   eq(p[1], 'TOPRIGHT'); eq(p[3], 'TOPLEFT'); near(p[4], 602 * S, 'wood right edge'); near(p[5], -(743 + 24) * S, 'under the apron')
   only({ ['Minimap:SetMaskTexture'] = true })
 end
+tests['buff tooltip: stays away while the bags or the auction window are open, comes back after'] = function()
+  world(); local tip = own(); _G.BuffFrameTooltip = tip
+  _G.hooksecurefunc = function() end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN')
+  local bags, ah = own(), own(); _G.KroGamepadBagsFrame = bags; _G.ImprovedForeverAuctionBuy = ah
+  local function try(b, a) bags.shown = b; ah.shown = a; tip.shown = true; OmaMap.popAway(tip); return tip.shown end
+  ok(not try(true, false), 'bags open: away'); ok(not try(false, true), 'auction open: away'); ok(try(false, false), 'both shut: shows')
+  _G.KroGamepadBagsFrame = nil; _G.ImprovedForeverAuctionBuy = nil
+end
 tests['pointing at an aura: its tooltip goes in the same column, under the pop-up when that is up'] = function()
   world(); local pop, gt = own(), own(); _G.BuffFrameTooltip = pop; _G.GameTooltip = gt
   local bf = own(); _G.BuffFrame = bf; local icon = own(); icon.GetParent = function() return bf end
@@ -406,6 +415,30 @@ tests['mail bat: sits between the corner and the N, its ledge on the rail, never
   ok(L.x0 > 30 and L.x0 + L.cw < 300, 'inside the top rail, clear of the corners: ' .. L.x0)
   local clipPts = OmaMap.bat.clip.pts
   near(clipPts[2][5], 40 * S, 'the body is clipped at the ledge, above the map (art y -40)')
+end
+tests['mob box in a group: only his own quest progress stays'] = function()
+  world(); local gt, calls = {}, {}; local group, name = true, 'Bunji Guardian'
+  _G.GameTooltip = setmetatable(gt, { __index = function() return function() end end })
+  _G.Enum = _G.Enum or {}; _G.Enum.TooltipDataLineType = { QuestTitle = 17, QuestPlayer = 18, QuestObjective = 8, None = 0 }
+  _G.TooltipDataProcessor = { AddLinePreCall = function(k, fn) calls[k] = fn end }
+  _G.UnitName = function() return name end; _G.IsInGroup = function() return group end
+  dofile('OmaMap.lua'); fire('PLAYER_LOGIN'); ok(calls[17] and calls[18] and calls[8], 'hooked the three quest rows')
+  local function T(x) return { type = 17, leftText = x } end
+  local function P(x) return { type = 18, leftText = x } end
+  local function O(x) return { type = 8, leftText = x } end
+  local function shown(lines)
+    gt.processingInfo = { tooltipData = { lines = lines } }; local out = {}
+    for _, r in ipairs(lines) do local fn = calls[r.type]; if not (fn and fn(gt, r)) then out[#out + 1] = r.leftText end end
+    return table.concat(out, ' / ')
+  end
+  local photo = { { type = 0, leftText = 'Thicket Lurker' }, T('Changing Tastes'), P('Bunji Guardian'), O('3/4 Meat'), P('Arbor Gale'), O('2/4 Meat'), P('No Ox'), O('4/4 Meat') }
+  eq(shown(photo), 'Thicket Lurker / Changing Tastes / 3/4 Meat')
+  name = 'Bunji'; eq(shown({ T('A'), P('Arbor Gale'), O('1/4'), P('Bunji Guardian'), O('2/4') }), 'A / 2/4', 'first name only, listed second')
+  eq(shown({ T('A'), P('Arbor Gale'), O('1/4'), T('B'), P('Bunji Guardian'), O('5/6'), O('1/2') }), 'B / 5/6 / 1/2', 'a quest he does not have goes whole')
+  eq(shown({ T('A'), O('1/4') }), 'A / 1/4', 'no player rows: as it was')
+  _G.issecretvalue = function(v) return v == 'hidden' end
+  eq(shown({ T('A'), P('hidden'), O('1/4') }), 'A / hidden / 1/4', 'secret text: the box stays as it is'); _G.issecretvalue = nil
+  group = false; eq(shown(photo), 'Thicket Lurker / Changing Tastes / Bunji Guardian / 3/4 Meat / Arbor Gale / 2/4 Meat / No Ox / 4/4 Meat', 'alone: untouched')
 end
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 local pass, fail = 0, 0

@@ -11,7 +11,7 @@ local function world(level, off)
   _G.print = function(m) W.said[#W.said + 1] = m end
   _G.C_Timer = { After = function(_, fn) W.timers[#W.timers + 1] = fn end }
   _G.GetInstanceInfo = function() return 'x', W.inst[2], 0, '', 5, 0, false, W.inst[1] end
-  _G.CreateFrame = function() local fr = {}; function fr:RegisterEvent() end; function fr:SetScript(_, fn) W.events = fn end; return fr end
+  _G.CreateFrame = function() local fr = {}; function fr:RegisterEvent() end; function fr:SetScript(_, fn) local was = W.events; W.events = was and function(...) was(...); fn(...) end or fn end; return fr end
   _G.SlashCmdList = {}
   _G.GetBindLocation = function() return W.bind end
   W.bind = 'Undercity'
@@ -73,6 +73,51 @@ local function eq(a, b, m) if a ~= b then error((m or 'eq') .. ': expected ' .. 
 local function ok(v, m) if not v then error(m or 'expected true', 2) end end
 
 local tests = {}
+-- a fake Polestar that walks: GoTo.Search knows four places, GoTo.Go starts a trip, arrive() ends it as Polestar does
+local function walker()
+  world(30, true)
+  local now, trip, T = 100, nil, { pos = { 1, 0, 0 }, went = {}, ended = 0 }
+  _G.GetTime = function() return now end
+  local known = {
+    ['auction house undercity'] = { { label = 'Auctioneer Far', seconds = 500, matchTier = 4 }, { label = 'Auctioneer', seconds = 60, matchTier = 4 } },
+    ['paladin trainer undercity'] = { { label = 'Trainer', seconds = 20, matchTier = 4 } },
+    ['tarren mill'] = { { label = 'A near miss', seconds = 5, matchTier = 1 }, { label = 'Tarren Mill', seconds = 900, matchTier = 4 } },
+  }
+  table.sort(known['auction house undercity'], function(a, b) return a.seconds < b.seconds end) -- Polestar hands them over quickest first
+  Polestar.Compat = { GetPlayerWorldPosition = function() return unpack(T.pos) end }
+  Polestar.GoTo = { Search = function(q) return known[q] or {} end, Go = function(r) T.went[#T.went + 1] = r.label; trip = { target = { r = r } }; for _, f in ipairs(W.bus.NAV_TRIP or {}) do f(trip) end; return true end }
+  Polestar.Nav = { Trip = function() return trip end, EndTrip = function() trip = nil; T.ended = T.ended + 1; for _, f in ipairs(W.bus.NAV_TRIP or {}) do f(nil) end; return true end }
+  function T.tick(n) for _ = 1, n or 1 do now = now + 2; local t = W.timers; W.timers = {}; for _, fn in ipairs(t) do fn() end end end
+  function T.arrive() local t = trip.target; for _, f in ipairs(W.bus.NAV_ARRIVED) do f(t) end; Polestar.Nav.EndTrip() end
+  function T.lose() trip = nil; for _, f in ipairs(W.bus.NAV_TRIP) do f(nil) end end
+  function T.go(q) SlashCmdList.OMQ('go ' .. q); T.tick(6) end
+  return T
+end
+tests['/omq go: quickest stop first, the next one when he closes the window, then back to the guide'] = function()
+  local T = walker(); T.go('auction house undercity, paladin trainer undercity, Tarren Mill')
+  eq(T.went[1], 'Trainer'); eq(OmaTrip, '1/3 w paladin trainer undercity>auction house undercity')
+  T.arrive(); T.tick(); eq(OmaTrip, '1/3 h paladin trainer undercity>auction house undercity'); eq(#T.went, 1, 'waits while he is there')
+  W.events(nil, 'TRAINER_CLOSED'); eq(T.went[2], 'Auctioneer', 'the near one'); T.arrive(); T.tick(3); eq(#T.went, 2)
+  W.events(nil, 'TRAINER_CLOSED'); eq(#T.went, 2, 'another window says nothing'); W.events(nil, 'AUCTION_HOUSE_CLOSED'); eq(T.went[3], 'Tarren Mill', 'the right name beats a nearer half match')
+  T.arrive(); T.pos = { 1, 60, 0 }; T.tick(2); eq(OmaTrip, '0/0'); ok(saidHas('last stop')); eq(#T.went, 3)
+end
+tests['/omq go: walking off goes on, a small step does not'] = function()
+  local T = walker(); T.go('paladin trainer undercity,auction house undercity'); T.arrive()
+  T.pos = { 1, 20, 20 }; T.tick(3); eq(#T.went, 1); T.pos = { 1, 40, 40 }; T.tick(2); eq(#T.went, 2)
+end
+tests['/omq go: a guide step that takes the arrow gives it back; his own "Back to the guide" ends the round'] = function()
+  local T = walker(); T.go('paladin trainer undercity,auction house undercity')
+  for _, f in ipairs(W.bus.STEP_CHANGED) do f() end; T.lose(); T.tick(); eq(#T.went, 2, 'pointed again'); eq(T.went[2], 'Trainer')
+  T.tick(5); T.lose(); T.tick(); eq(#T.went, 2); eq(OmaTrip, '0/0')
+end
+tests['/omq stop, a second go, an unknown place, a fight'] = function()
+  local T = walker(); T.go('paladin trainer undercity'); SlashCmdList.OMQ('stop'); eq(T.ended, 1); eq(OmaTrip, '0/0'); T.tick(3); eq(#T.went, 1)
+  T.go('nowhere at all'); ok(saidHas('nowhere at all')); eq(OmaTrip, '0/0'); eq(#T.went, 1)
+  T.go('paladin trainer undercity'); T.go('tarren mill'); eq(OmaTrip, '1/1 w tarren mill>')
+  _G.InCombatLockdown = function() return true end; local n = #T.went; T.go('paladin trainer undercity'); eq(#T.went, n); ok(saidHas('in a fight'))
+end
+tests['/omq go without Polestar says so'] = function() world(30, true); Polestar = nil; SlashCmdList.OMQ('go tarren mill'); ok(saidHas('isn\'t ready')) end
+
 tests['route off by default (2026-12-10): no pick-up opens at 28, no chat line'] = function()
   world(30, true)
   W.tabs = { { guideId = 'h/ash27', title = 'Ashenvale & Thousand Needles' } }

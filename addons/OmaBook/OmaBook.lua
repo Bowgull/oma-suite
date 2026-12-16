@@ -238,6 +238,9 @@ local base             -- the spells known when this session started (the first 
 local function save()
   local ok, d = pcall(gather)
   if not ok then return end
+  -- A real logout (not a /reload) wipes the game's answers before this runs: no gold, no xp, no talents, no bags (seen
+  -- 2026-12-12). Writing that would lose the good read from seconds ago, so the one already here stays.
+  if (d.money or 0) == 0 and (d.xpMax or 0) == 0 and next(d.talents or {}) == nil and next(d.bags or {}) == nil then return end
   OmaBookDB = OmaBookDB or {}
   -- "fresh" = learned since this session began. The game writes this save at the next reload, so the phone shows
   -- those spells as new from that reload until the one after it (Bowgull: "new for that level, next reload it goes away").
@@ -258,7 +261,7 @@ _G.OmaBook = { save = save, enc = enc }   -- for the offline tests
 local f = CreateFrame('Frame')
 local queued = false
 local function soon() if queued then return end; queued = true; C_Timer.After(3, function() queued = false; save() end) end
-for _, e in ipairs({ 'PLAYER_ENTERING_WORLD', 'PLAYER_LEVEL_UP', 'BAG_UPDATE_DELAYED', 'SPELLS_CHANGED', 'TRAIT_CONFIG_UPDATED', 'QUEST_TURNED_IN', 'PLAYER_EQUIPMENT_CHANGED', 'PLAYER_MONEY', 'PLAYER_LOGOUT' }) do
+for _, e in ipairs({ 'PLAYER_ENTERING_WORLD', 'PLAYER_LEVEL_UP', 'BAG_UPDATE_DELAYED', 'SPELLS_CHANGED', 'TRAIT_CONFIG_UPDATED', 'QUEST_TURNED_IN', 'PLAYER_EQUIPMENT_CHANGED', 'PLAYER_MONEY', 'ZONE_CHANGED_NEW_AREA', 'PLAYER_LOGOUT' }) do
   f:RegisterEvent(e)
 end
 f:SetScript('OnEvent', function(_, e) if e == 'PLAYER_LOGOUT' then save() else soon() end end)

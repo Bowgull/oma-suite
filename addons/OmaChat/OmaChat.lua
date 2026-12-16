@@ -170,6 +170,19 @@ end
 -- Any other text box with the keyboard (sheet omashu/remote/24, Bowgull 2026-11-27: "trade mail and bank"). Every
 -- Blizzard box (mail To/Subject/body, the gold/silver/copper boxes, bank search) is an EditBox, and the game says which
 -- one has the keyboard. The chat box (flag 1) and the auction search boxes (flag 4) have their own flags.
+-- 32 more = the box takes only numbers, so the phone shows its number pad (sheet omashu/remote/87). A money box also says
+-- which part it is: 64 gold, 128 silver, 192 copper (Improved Forever keeps them in .boxes, the game names them).
+local function numberFlags(f)
+  local p, unit = f:GetParent(), 0
+  if p and not (p.IsForbidden and p:IsForbidden()) then
+    if type(p.boxes) == "table" and #p.boxes == 3 then
+      for i = 1, 3 do if p.boxes[i] == f then unit = i end end
+    else
+      for i, k in ipairs({ "Gold", "Silver", "Copper" }) do if p[k:lower()] == f or p[k .. "Box"] == f then unit = i end end
+    end
+  end
+  return (unit > 0 or f:IsNumeric()) and 32 + unit * 64 or 0
+end
 local function typingFlag()
   local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
   if not f or f == ourBox then return 0 end
@@ -182,7 +195,8 @@ local function typingFlag()
   if not ok or not isBox or not f:IsVisible() then return 0 end
   if ChatEdit_GetActiveWindow and f == ChatEdit_GetActiveWindow() then return 0 end
   if ahOpen and f == searchBox() then return 0 end
-  return 16
+  local good, n = pcall(numberFlags, f)
+  return 16 + (good and n or 0)
 end
 
 -- The newest lines that fit, oldest first.
@@ -271,7 +285,7 @@ if hooksecurefunc then
 end
 local NOT_FOUND = (ERR_CHAT_PLAYER_NOT_FOUND_S or "No player named '%s' is currently playing."):gsub("([%(%)%.%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%s", "(.+)")
 local function noise(text)
-  if type(text) ~= "string" then return false end
+  if locked(text) or type(text) ~= "string" then return false end   -- secret in a fight (type() still says "string"; 2026-12-14)
   local name = text:match("^" .. NOT_FOUND .. "$")
   if not name then return false end
   local at = mine[short(name)]
@@ -289,6 +303,8 @@ f:SetScript("OnEvent", function(_, event, ...)
   if not ok or locked(b) or type(b) ~= "string" or b == "" then return end
   local cls = classOf(select(12, ...))
   local t = GetTime()
+  -- a link's code is long and the phone only needs its kind and number: the rest goes, so the words fit
+  b = b:gsub("|H(%l+):(%d+):[^|]*|h", "|H%1:%2|h"):gsub("|Htrade:[^|]*|h(.-)|h", "%1")
   local text = date("%m/%d %H:%M:%S") .. string.format(".%03d", math.floor((t % 1) * 1000)) .. "  " .. b
   if #text > ROOM - 5 then text = text:sub(1, ROOM - 5) end
   nextId = (nextId % 65535) + 1
@@ -351,7 +367,10 @@ end)
 -- ---------- Live for the phone: level, gold, where he is, bags, skills, talents (2026-12-12, mockups 82 to 85) ----------
 -- The same strip, one short line every half second, after the guild list, so chat is never pushed off:
 --   {omashu-me} Name|CLASS|level|xp|xpMax|copper|points to spend|0 or 1 (a city or an inn)|zone|subzone
+--   {omashu-weapon} CLASS|item|subclass|damage a second      what is in his main hand (0|-1|0 = nothing), 2026-12-13
+--   {omashu-trip} <stop>/<stops> w or h <stop>><next>      the round OmaRoute is walking for the phone (0/0 = none), 2026-12-13
 --   {omashu-bags} <list> <i>/<n> bag.slot.id.count,...      {omashu-skills} and {omashu-talents} <list> <i>/<n> Name=rank;...
+--   {omashu-prices} <minute> id.copper,...      what one costs at the auction house, as he just saw it there, 2026-12-14
 -- <list> numbers each full list, as for the guild; "<list> 0/0" = empty. A thing is read 3 s after it last changed and
 -- sent only when it is different; everything goes again every 3 minutes, for a reader that missed a part.
 local PART = 130                                     -- bytes of one line's items: chat lines still fit beside it
@@ -369,6 +388,13 @@ local function sendParts(what, items, sep)
   local head = "{omashu-" .. what .. "} " .. live.no[what] .. " "
   if #parts == 0 then live.queue[#live.queue + 1] = { what = what, text = head .. "0/0" } end
   for i, p in ipairs(parts) do live.queue[#live.queue + 1] = { what = what, text = head .. i .. "/" .. #parts .. " " .. p } end
+end
+-- {omashu-gold} <CLASS> <one line as OmaGold wrote it>: the phone's gold line grows while he plays (2026-12-12). again = the
+-- same stretch of looting, now with more in it: only the newest waits.
+function OmaChatGold(line, again)
+  local q, text = live.queue, "{omashu-gold} " .. (select(2, UnitClass("player")) or "?") .. " " .. tostring(line):sub(1, 200)
+  if again then for i = #q, 1, -1 do if q[i].what == "gold" then if q[i].loot == line:match("^%d+") then q[i].text = text; return end break end end end
+  q[#q + 1] = { what = "gold", text = text, loot = line:find("|loot", 1, true) and line:match("^%d+") or nil }
 end
 local function spellNamed(id) return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and (GetSpellInfo(id))) end
 -- his talents and the points he can still spend, read as OmaBook reads them
@@ -413,6 +439,29 @@ function READ.me()
   for i = #live.queue, 1, -1 do if live.queue[i].what == "me" then table.remove(live.queue, i) end end
   table.insert(live.queue, 1, { what = "me", text = "{omashu-me} " .. line })   -- first: the header reads it
 end
+-- the weapon in his hand, so a swap shows at once (OmaBook saves it only at logout); read as OmaBook reads it
+function READ.weapon()
+  local class, id = select(2, UnitClass("player")), GetInventoryItemID and GetInventoryItemID("player", 16)
+  if locked(id) or not class then return end
+  local link = id and GetInventoryItemLink and GetInventoryItemLink("player", 16)
+  if locked(link) then return end
+  local stats = link and ((C_Item and C_Item.GetItemStats and C_Item.GetItemStats(link)) or (GetItemStats and GetItemStats(link))) or {}
+  local sub, dps = id and C_Item and C_Item.GetItemInfoInstant and select(7, C_Item.GetItemInfoInstant(id)), stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT
+  local line = ("%s|%d|%d|%.2f"):format(class, id or 0, type(sub) == "number" and sub or -1, type(dps) == "number" and dps or 0)
+  if line == live.sig.weapon then return end
+  live.sig.weapon = line
+  for i = #live.queue, 1, -1 do if live.queue[i].what == "weapon" then table.remove(live.queue, i) end end
+  live.queue[#live.queue + 1] = { what = "weapon", text = "{omashu-weapon} " .. line }
+end
+-- the round his list is taking him on (OmaRoute's OmaTrip); nothing is said until there has been one
+function READ.trip()
+  local line = _G.OmaTrip
+  if type(line) ~= "string" or line == live.sig.trip or line == "0/0" and not live.trip then return end
+  live.sig.trip, live.trip = line, true
+  for i = #live.queue, 1, -1 do if live.queue[i].what == "trip" then table.remove(live.queue, i) end end
+  table.insert(live.queue, 1, { what = "trip", text = "{omashu-trip} " .. clean(line):sub(1, 160) })
+end
+function OmaChatTrip() live.due.trip = GetTime() end
 function READ.bags()
   local C, out = C_Container, {}
   for bag = 0, 4 do
@@ -442,15 +491,136 @@ function READ.talents()
   sendParts("talents", ranked(ranks), ";")
   READ.me()
 end
-local ORDER = { "talents", "me", "skills", "bags" }
+-- What one costs, for the belt on the phone (2026-12-14): a scan or a search of Improved Forever tells its own price
+-- book (A.Record); we only listen, and keep the belt's items. They go out last, when nothing else waits, a few a line.
+local BELT = {}
+for id in ("118 724 787 858 929 954 955 1017 1082 1181 1477 1710 1712 2289 2290 2454 2455 2457 2680 2681 2682 2683 2684 " ..
+  "2685 2687 2862 2863 2871 2888 3012 3220 3239 3240 3241 3383 3385 3390 3391 3662 3663 3664 3665 3666 3726 3727 " ..
+  "3728 3729 3824 3827 3829 3928 4419 4424 4425 4426 4457 4592 5095 5472 5474 5477 5479 5480 5525 5526 5527 6038 " ..
+  "6149 6290 6887 6888 6890 7806 7807 7808 7964 7965 8364 8949 9155 9179 9187 9206 10306 10308 10309 10310 11584 " ..
+  "12209 12210 12212 12213 12214 12215 12216 12218 12224 12404 12643 12820 13443 13444 13446 13447 13452 13453 " ..
+  "13454 13512 13851 13927 13928 13929 13931 13932 13933 13934 13935 16766 16971 17197 17198 17222 18045 18254 " ..
+  "18262 20074 20452 20744 20745 20746 20747 20750 21023 21072 21217 21546 246948 247754 247755 249865 249866 " ..
+  "249867 249868 249869 249870 249871 249872 249873 249874 249875 249876 250065 250066 250067 250068 250069 250070 " ..
+  "250071 250072 250073 250074 250075 250076 250077 250078 250079 250080 250081 250328 250330 250331 250332 250333 " ..
+  "250336 250337 250338 250339 250340 250341 250342 250344 250345 250346 250347 250348 250349 250350 250351 250353 " ..
+  "250354 263509 263512 268912 268913 274971 274976 275069 277483 277493 " ..
+  -- what the Gold page may flip (omagold.ts FLIPS, 2026-12-14)
+  "2589 2592 4306 4338 2318 2319 4234 4304 2770 2771 2772 3858 2840 3576 2841 3575 3859 3860 " ..
+  "2836 2838 7912 2775 2776 7911 2842 3577 6037 774 818 1210 1206 1705 1529 3864 7909 7910"):gmatch("%d+") do BELT[tonumber(id)] = true end
+local seen = { price = {}, at = {}, n = 0 }
+local function hearPrices()
+  local A = rawget(_G, "ImprovedForever"); A = A and A.Auction
+  if seen.on or not (A and type(A.Record) == "function") then return end
+  seen.on = true
+  hooksecurefunc(A, "Record", function(id, lowest)
+    if not BELT[id] or type(lowest) ~= "number" or lowest < 1 then return end
+    if not seen.price[id] then seen.n = seen.n + 1 end
+    seen.price[id], seen.at[id], seen.ready = math.floor(lowest), math.floor(time() / 60), GetTime() + 1
+  end)
+end
+local function priceLine()   -- the waiting ones of one minute, as many as fit
+  local minute, out, len = nil, {}, 0
+  for id, c in pairs(seen.price) do
+    minute = minute or seen.at[id]
+    local it = id .. "." .. c
+    if seen.at[id] == minute and len + #it + 1 <= PART then out[#out + 1] = it; len = len + #it + 1; seen.price[id] = nil; seen.n = seen.n - 1 end
+  end
+  if minute then return "{omashu-prices} " .. minute .. " " .. table.concat(out, ",") end
+end
+-- Gold coming in (sheet 126, 2026-12-15): what his listings bring after the 5% cut. Read at the auction house, again the
+-- moment he posts or cancels; sold and ran-out come from the game's own lines, and a sale leaves when its gold reaches his
+-- bags (OmaGold). Not the mailbox: by then "it's already in my bags". The last list goes again every 3 minutes with the
+-- rest. Nothing read yet this session = nothing sent, so a /reload never empties the phone's list.
+--   {omashu-ah} <list> <i>/<n> <a|s>.<id>.<count>.<copper after the cut>.<minutes left>.<name>;...   a = up, s = sold
+local coming = {}
+local function rowName(n) return clean(tostring(n or "?")):gsub("[;|]", " "):sub(1, 60) end
+function READ.ah()
+  local A = C_AuctionHouse
+  if coming.ahOpen and A and A.GetNumOwnedAuctions and A.GetOwnedAuctionInfo then
+    local out = {}
+    for i = 1, (A.GetNumOwnedAuctions() or 0) do
+      local a = A.GetOwnedAuctionInfo(i)
+      local id = a and a.itemKey and a.itemKey.itemID
+      if a and id and not locked(id) and not locked(a.buyoutAmount) then
+        local each, n = a.buyoutAmount or a.bidAmount or 0, math.max(1, a.quantity or 1)
+        local ok, k = pcall(A.GetItemKeyInfo, a.itemKey)
+        local stack = ok and k and k.isCommodity
+        if stack == nil then stack = (C_Item and C_Item.GetItemMaxStackSizeByID and (C_Item.GetItemMaxStackSizeByID(id) or 1) or 1) > 1 end
+        local total = stack and each * n or each
+        local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or (a.itemLink and a.itemLink:match("%[(.-)%]")) or ("item " .. id)
+        out[#out + 1] = ("%s.%d.%d.%d.%d.%s"):format(a.status == 1 and "s" or "a", id, n, math.floor(total * 0.95), math.floor((a.timeLeftSeconds or 0) / 60), rowName(name))
+      end
+    end
+    coming.ah = out
+  end
+  if coming.ah then sendParts("ah", coming.ah, ";") end
+end
+do
+  local f = CreateFrame("Frame")
+  for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "OWNED_AUCTIONS_UPDATED",
+    "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_CANCELED" }) do pcall(f.RegisterEvent, f, e) end
+  -- his own listings, asked again a moment after he posts or cancels one (2026-12-15: "I want it all real time")
+  local asked = 0
+  local function ask(wait)
+    C_Timer.After(wait, function()
+      local A = C_AuctionHouse
+      if coming.ahOpen and A and A.QueryOwnedAuctions and GetTime() - asked > 1 and (not A.IsThrottledMessageSystemReady or A.IsThrottledMessageSystemReady()) then asked = GetTime(); pcall(A.QueryOwnedAuctions, {}) end
+    end)
+  end
+  f:SetScript("OnEvent", function(_, e)
+    if e == "AUCTION_HOUSE_SHOW" then
+      coming.ahOpen = true
+      ask(2)   -- once when it opens: the same question the Auctions tab asks
+    elseif e == "AUCTION_HOUSE_AUCTION_CREATED" or e == "AUCTION_CANCELED" then ask(1.5)
+    elseif e == "AUCTION_HOUSE_CLOSED" then coming.ahOpen = nil end
+    local w = e == "OWNED_AUCTIONS_UPDATED" and "ah" or nil
+    if w then live.due[w] = live.due[w] or GetTime() + 1 end
+  end)
+end
+-- Buffs already on (2026-12-15: "warn with time left; a second hold uses it anyway"): seconds left on the stone or oil, the
+-- elixir (matched to the spells of the elixirs in OmaRank) and Well Fed. {omashu-buff} <weapon>|<elixir>|<food>, 0 = not on.
+-- Sent when one comes or goes or a minute passes. A fight can hide auras: then nothing is sent and the phone keeps the last.
+local function auraLeft(match)
+  if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return 0 end
+  for i = 1, 40 do
+    local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
+    if not ok or not a then return 0 end
+    if locked(a.spellId) or locked(a.name) or locked(a.expirationTime) then return nil end
+    if match(a) then return a.expirationTime and a.expirationTime > 0 and math.max(1, math.floor(a.expirationTime - GetTime())) or 3600 end
+  end
+  return 0
+end
+function READ.buff()
+  local okW, has, ms = pcall(GetWeaponEnchantInfo or function() end)
+  if not okW or locked(has) or locked(ms) then return end
+  local weapon = has and math.max(1, math.floor((ms or 0) / 1000)) or 0
+  local spells = {}
+  for _, id in ipairs(type(OmaRank) == "table" and type(OmaRank.elixir) == "table" and OmaRank.elixir or {}) do
+    local _, sid = (C_Item and C_Item.GetItemSpell or function() end)(id)
+    if sid then spells[sid] = true end
+  end
+  local elixir = auraLeft(function(a) return spells[a.spellId] end)
+  local food = auraLeft(function(a) return a.name == "Well Fed" end)
+  if elixir == nil or food == nil then return end
+  local line = ("%d|%d|%d"):format(weapon, elixir, food)
+  local sig = ("%d|%d|%d|%d"):format(weapon > 0 and 1 or 0, elixir > 0 and 1 or 0, food > 0 and 1 or 0, math.floor(GetTime() / 60))
+  if sig == live.sig.buff then return end
+  live.sig.buff = sig
+  for i = #live.queue, 1, -1 do if live.queue[i].what == "buff" then table.remove(live.queue, i) end end
+  live.queue[#live.queue + 1] = { what = "buff", text = "{omashu-buff} " .. line }
+end
+local ORDER = { "talents", "me", "trip", "weapon", "skills", "bags", "ah", "buff" }
 local WHEN = {
   PLAYER_ENTERING_WORLD = ORDER, PLAYER_LEVEL_UP = ORDER, TRAIT_CONFIG_UPDATED = { "talents" }, SKILL_LINES_CHANGED = { "skills" },
-  BAG_UPDATE_DELAYED = { "bags" }, PLAYER_MONEY = { "me" }, PLAYER_XP_UPDATE = { "me" }, PLAYER_UPDATE_RESTING = { "me" },
+  PLAYER_EQUIPMENT_CHANGED = { "weapon" }, BAG_UPDATE_DELAYED = { "bags" }, PLAYER_MONEY = { "me" }, PLAYER_XP_UPDATE = { "me" }, PLAYER_UPDATE_RESTING = { "me" },
   ZONE_CHANGED = { "me" }, ZONE_CHANGED_INDOORS = { "me" }, ZONE_CHANGED_NEW_AREA = { "me" },
+  UNIT_AURA = { "buff" }, UNIT_INVENTORY_CHANGED = { "buff" },
 }
 local lv = CreateFrame("Frame")
 for e in pairs(WHEN) do pcall(lv.RegisterEvent, lv, e) end
 lv:SetScript("OnEvent", function(_, e)
+  if e == "PLAYER_ENTERING_WORLD" then hearPrices() end
   local at = GetTime() + 3
   for _, w in ipairs(WHEN[e] or {}) do live.due[w] = live.due[w] or at end   -- a busy stretch (looting) still sends every 3 s
 end)
@@ -463,8 +633,136 @@ lv:SetScript("OnUpdate", function()
   for _, w in ipairs(ORDER) do
     if live.due[w] and now >= live.due[w] then live.due[w] = nil; pcall(READ[w]); return end   -- one read a frame
   end
-  if #live.queue > 0 and #queue == 0 and now - trickleAt >= 0.5 then trickleAt = now; push(stamp() .. table.remove(live.queue, 1).text) end
+  if #live.queue > 0 and #queue == 0 and now - trickleAt >= 0.5 then trickleAt = now; push(stamp() .. table.remove(live.queue, 1).text)
+  elseif seen.n > 0 and now >= seen.ready and #live.queue == 0 and #queue == 0 and now - trickleAt >= 0.5 then
+    trickleAt = now; local l = priceLine(); if l then push(stamp() .. l) end
+  end
 end)
+
+-- ---------- The phone's belt keys (sheets omashu/remote/118 and 123, Bowgull 2026-12-14 and 15) ----------
+-- A hold on a belt item presses one Ctrl+Shift key once, and that press clicks one hidden secure button: one hold, one
+-- press, one item. Each button is set and changed only out of a fight (the game locks them then). It uses what is in
+-- his bags and he is high enough to use: the one he has most of, as on the phone's belt. The stone goes straight onto
+-- the main hand and only one that fits the weapon (sharpening for blades, weightstone for maces and staves, oil for
+-- any). Camp things go down at his feet. Nothing here ever moves him. The phone is told which:
+--   {omashu-use} <kind>|<id>            what a press of that kind's key uses now (0 = nothing)
+--   {omashu-used} <kind>|<n>|<id>|<c>   press n arrived; c = 1 in a fight
+-- Keys: food F8 (as on 12-14), elixir F1, weapon F2, sleep F3, fire F4, candle F5, chair F6, all with Ctrl+Shift.
+do
+  local function ids(t) local o = {}; for id in t:gmatch("%d+") do o[tonumber(id)] = true end; return o end
+  local FOOD = ids("724 787 1017 1082 2680 2681 2682 2683 2684 2685 2687 2888 3220 3662 3663 3664 3665 3666 3726 3727 3728 3729 " ..
+    "4457 4592 5095 5472 5474 5477 5479 5480 5525 5526 5527 6038 6290 6887 6888 6890 7806 7807 7808 8364 11584 12209 " ..
+    "12210 12212 12213 12214 12215 12216 12218 12224 13851 13927 13928 13929 13931 13932 13933 13934")
+  local ELIXIR = ids("954 955 1181 1477 1712 2289 2290 2454 2457 3012 3383 3390 3391 4419 4424 4425 4426 8949 9155 9179 9187 " ..
+    "9206 10306 10308 10309 10310 12820 13447 13452 13453 13454 13512 21546 246948 247754 247755 250328 250330 250331 " ..
+    "250332 250333 250336 250337 250338 250339 250340 250341 250342 250344 250345 250346 250347 250348 250349 250350 " ..
+    "250351 250353 250354")
+  local SHARP, WEIGHT = ids("2862 2863 2871 7964 12404 18262"), ids("3239 3240 3241 7965 12643")
+  local OIL = ids("3824 3829 20744 20745 20746 20747 20750")
+  local function holding()   -- nil: no weapon; else true for a mace or staff
+    local w = GetInventoryItemID and GetInventoryItemID("player", 16)
+    if not w then return nil end
+    local blunt = false
+    if C_Item and C_Item.GetItemInfoInstant then
+      local _, _, _, _, _, cls, sub = C_Item.GetItemInfoInstant(w)
+      blunt = cls == 2 and (sub == 4 or sub == 5 or sub == 10)   -- one- and two-handed maces, staves
+    end
+    return blunt
+  end
+  local function stoneFits(id)
+    if OIL[id] then return true end
+    local blunt = holding()
+    if blunt == nil then return false end
+    if blunt then return WEIGHT[id] == true end
+    return SHARP[id] == true
+  end
+  local function only(id) return function(x) return x == id end end
+  -- kind, key, which items, the macro for one
+  local KINDS = {
+    { "food",   "F8", function(id) return FOOD[id] end,   function(id) return "/use item:" .. id end },
+    { "elixir", "F1", function(id) return ELIXIR[id] end, function(id) return "/use item:" .. id end },
+    { "weapon", "F2", stoneFits,                         function(id) return "/use item:" .. id .. "\n/use 16" end },
+    { "sleep",  "F3", only(211527), function(id) return "/use [@player] item:" .. id end },
+    { "fire",   "F4", only(279981), function(id) return "/use item:" .. id end },   -- no [@player]: the campfire refuses it (2026-12-15)
+    { "candle", "F5", only(279962), function(id) return "/use [@player] item:" .. id end },
+    { "chair",  "F6", only(279979), function(id) return "/use [@player] item:" .. id end },
+  }
+  local function tell(text) live.queue[#live.queue + 1] = { what = "use", text = text } end
+  local function levelOf(id)
+    local info = C_Item and C_Item.GetItemInfo or rawget(_G, "GetItemInfo")
+    local need = info and select(5, info(id))
+    return tonumber(need) or 0
+  end
+  local function bagCounts()
+    local n = {}
+    for bag = 0, 4 do
+      for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
+        local i = C_Container.GetContainerItemInfo(bag, slot)
+        local id = i and i.itemID
+        if id and not locked(id) then n[id] = (n[id] or 0) + (i.stackCount or 1) end
+      end
+    end
+    return n
+  end
+  local keys = {}
+  for _, k in ipairs(KINDS) do
+    local name = "OmashuUse" .. k[1]:sub(1, 1):upper() .. k[1]:sub(2)
+    local btn = CreateFrame("Button", k[1] == "food" and "OmashuUseFood" or name, UIParent, "SecureActionButtonTemplate")
+    btn:RegisterForClicks("AnyDown"); btn:SetAttribute("useOnKeyDown", true); btn:SetAttribute("type", "macro")
+    local key = { kind = k[1], bind = "CTRL-SHIFT-" .. k[2], fits = k[3], macro = k[4], btn = btn, item = 0, presses = 0, bound = false }
+    btn:SetScript("PostClick", function()
+      key.presses = key.presses + 1
+      tell("{omashu-used} " .. key.kind .. "|" .. key.presses .. "|" .. key.item .. "|" .. (InCombatLockdown() and 1 or 0))
+    end)
+    keys[#keys + 1] = key
+  end
+  -- The phone's one order (OmaRank.lua, written by the phone server, 2026-12-15: "the strongest I carry"): the first one he
+  -- carries and is high enough for. A stone must fit the weapon (s = blades, b = maces and staves; none = an oil, any weapon).
+  local function rankPick(key, n)
+    local R = type(OmaRank) == "table" and OmaRank[key.kind]
+    if type(R) ~= "table" then return nil end
+    local lvl, edge = UnitLevel("player"), type(OmaRank.edge) == "table" and OmaRank.edge or {}
+    for _, id in ipairs(R) do
+      if type(id) == "number" and (n[id] or 0) > 0 and levelOf(id) <= lvl then
+        local e = edge[id]
+        if key.kind ~= "weapon" or e == nil or (e == "b") == (holding() == true) and holding() ~= nil then return id end
+      end
+    end
+  end
+  -- without that file (or nothing of his in it): the one he has most of from the lists above, as before
+  local function pick(key, n)
+    local r = rankPick(key, n)
+    if r then return r end
+    local best = 0
+    for id, c in pairs(n) do
+      if key.fits(id) and levelOf(id) <= UnitLevel("player") and (best == 0 or c > n[best] or (c == n[best] and id > best)) then best = id end
+    end
+    return best
+  end
+  local function set()
+    if InCombatLockdown() then return end
+    local n = bagCounts()
+    for _, key in ipairs(keys) do
+      if not key.bound then key.bound = true; SetOverrideBindingClick(key.btn, true, key.bind, key.btn:GetName(), "LeftButton") end
+      local id = pick(key, n)
+      if id ~= key.item then key.item = id; key.btn:SetAttribute("macrotext", id > 0 and key.macro(id) or "") end
+      if key.told ~= key.item then key.told = key.item; tell("{omashu-use} " .. key.kind .. "|" .. key.item) end
+    end
+  end
+  local ev, at = CreateFrame("Frame"), 0
+  for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "BAG_UPDATE_DELAYED", "PLAYER_REGEN_ENABLED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED" }) do ev:RegisterEvent(e) end
+  ev:SetScript("OnEvent", function(_, e)
+    if e == "PLAYER_ENTERING_WORLD" then for _, key in ipairs(keys) do key.told = nil end end
+    at = GetTime() + 1
+  end)
+  -- told again every 3 minutes, as the rest is, for a phone server that started later
+  local again = 0
+  ev:SetScript("OnUpdate", function()
+    local now = GetTime()
+    if now - again > 180 then again = now; for _, key in ipairs(keys) do key.told = nil end; if at == 0 then at = now + 1 end end
+    if at > 0 and now >= at and not InCombatLockdown() then at = 0; pcall(set) end
+  end)
+end
 
 -- ---------- Lua errors and test output for Claude, as plain text (2026-11-28) ----------
 -- Typing /run into chat tainted the game's UI that day (the controller stopped until /reload), so Claude reads errors
@@ -551,13 +849,122 @@ local function bugTest()
   C_Timer.After(0, function() error("OmaChat bugtest: deliberate test error, ignore it") end)
 end
 
+-- ---------- Belt doctor and sound check (Bowgull 2026-12-15: "the campfire needs to work", "drive the sound fix") ----------
+-- Couch Mode blocks /run and /console, so these are narrow commands of our own, and everything goes to wow-test.log:
+--   /omachat sound       the game's sound switches, volumes and output devices
+--   /omachat sound fix   sound and effects switched on, then the game's sound restarted (volumes are left alone)
+--   /omachat auras       every buff and debuff on him: name, spell id, time left
+--   /omachat why <id>    an item's spell, cooldown, "usable" and tooltip lines (red ones marked)
+-- And for 3 s after any belt key, the game's red (or yellow) message is written down with the item it came from.
+local function doc(t) sendDebug("TEST", "doc " .. t) end
+local function whyItem(id)
+  local spellName, spellID = (C_Item and C_Item.GetItemSpell or GetItemSpell)(id)
+  local s, d, en = C_Container.GetItemCooldown(id)
+  local use, mana = (C_Item and C_Item.IsUsableItem or IsUsableItem)(id)
+  local cnt = (C_Item and C_Item.GetItemCount or GetItemCount)(id)
+  doc("item " .. id .. " spell " .. tostring(spellName) .. "/" .. tostring(spellID) .. " cd " .. tostring(s) .. "+" .. tostring(d) ..
+    " on " .. tostring(en) .. " usable " .. tostring(use) .. "/nomana " .. tostring(mana) .. " have " .. tostring(cnt) .. " now " .. string.format("%.1f", GetTime()))
+  if spellID and C_Spell and C_Spell.GetSpellCooldown then
+    local c = C_Spell.GetSpellCooldown(spellID)
+    if c then doc("spell " .. spellID .. " cd " .. tostring(c.startTime) .. "+" .. tostring(c.duration)) end
+  end
+  if C_TooltipInfo and C_TooltipInfo.GetItemByID then
+    local tip = C_TooltipInfo.GetItemByID(id)
+    for i, l in ipairs(tip and tip.lines or {}) do
+      local c = l.leftColor
+      local red = c and c.r and c.r > 0.9 and c.g < 0.3 and c.b < 0.3
+      if l.leftText and not locked(l.leftText) then doc("tip " .. i .. (red and " RED " or " ") .. plain(l.leftText)) end
+    end
+  end
+end
+local function auraReport()
+  local function v(x) if locked(x) then return "?" end; return x end   -- some fields are hidden from add-ons
+  for _, f in ipairs({ "HELPFUL", "HARMFUL" }) do
+    local n = 0
+    for i = 1, 40 do
+      local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, f)
+      if ok and not a then break end
+      n = n + 1
+      if not ok then doc("aura " .. f:sub(1, 4) .. " " .. i .. " unreadable: " .. plain(tostring(a)):sub(1, 90))
+      else
+        local ok2, err = pcall(function()
+          local e = v(a.expirationTime)
+          local left = (type(e) == "number" and e > 0) and string.format("%.0fs", e - GetTime()) or (e == "?" and "hidden" or "no end")
+          doc("aura " .. f:sub(1, 4) .. " " .. i .. " " .. tostring(v(a.name)) .. " #" .. tostring(v(a.spellId)) .. " " .. left)
+        end)
+        if not ok2 then doc("aura " .. f:sub(1, 4) .. " " .. i .. " error: " .. plain(tostring(err)):sub(1, 90)) end
+      end
+    end
+    doc("aura " .. f .. " count " .. n)
+  end
+end
+local SOUND_CVARS = { "Sound_EnableAllSound", "Sound_EnableSFX", "Sound_EnableAmbience", "Sound_EnableDialog", "Sound_EnableMusic",
+  "Sound_MasterVolume", "Sound_SFXVolume", "Sound_AmbienceVolume", "Sound_DialogVolume", "Sound_EnableSoundWhenGameIsInBG",
+  "Sound_OutputDriverIndex", "Sound_OutputDriverName" }
+local function soundReport()
+  local t = {}
+  for _, c in ipairs(SOUND_CVARS) do t[#t + 1] = c:gsub("^Sound_", "") .. "=" .. tostring(GetCVar(c)) end
+  doc("sound " .. table.concat(t, " "))
+  local n = Sound_GameSystem_GetNumOutputDrivers and Sound_GameSystem_GetNumOutputDrivers() or -1
+  local d = {}
+  for i = 0, n - 1 do d[#d + 1] = i .. ":" .. tostring(Sound_GameSystem_GetOutputDriverNameByIndex(i)) end
+  doc("drivers " .. n .. " " .. table.concat(d, " | "))
+end
+local function soundFix()
+  SetCVar("Sound_EnableAllSound", "1"); SetCVar("Sound_EnableSFX", "1")
+  local n = Sound_GameSystem_GetNumOutputDrivers and Sound_GameSystem_GetNumOutputDrivers() or 0
+  if (tonumber(GetCVar("Sound_OutputDriverIndex")) or 0) >= n then SetCVar("Sound_OutputDriverIndex", "0") end   -- a device that's gone
+  if Sound_GameSystem_RestartSoundSystem then Sound_GameSystem_RestartSoundSystem() end
+  doc("sound fix: switched on and restarted")
+  C_Timer.After(2, function() pcall(soundReport) end)
+end
+-- WoW opens its sound once. Started while the TV's sound wasn't there (TV off, other input), it only sees "NoSound
+-- Driver" and stays silent for the whole session (2026-12-15). So every 30 s, out of a fight: no real device on the
+-- list means the sound is restarted, which picks the TV up again once it's back. Silent and free when nothing's wrong.
+do
+  local t = CreateFrame("Frame"); local next = 0
+  t:SetScript("OnUpdate", function()
+    local now = GetTime(); if now < next then return end; next = now + 30
+    if InCombatLockdown() or not (Sound_GameSystem_GetNumOutputDrivers and Sound_GameSystem_RestartSoundSystem) then return end
+    local n, real = Sound_GameSystem_GetNumOutputDrivers() or 0, false
+    for i = 0, n - 1 do
+      local d = Sound_GameSystem_GetOutputDriverNameByIndex(i)
+      if d and not locked(d) and d ~= "System Default" and not d:find("NoSound", 1, true) then real = true end
+    end
+    if not real and GetCVar("Sound_EnableAllSound") == "1" then Sound_GameSystem_RestartSoundSystem(); doc("sound: no device, restarted") end
+  end)
+end
+do
+  local win, kind = 0, nil
+  local e = CreateFrame("Frame")
+  e:RegisterEvent("UI_ERROR_MESSAGE"); e:RegisterEvent("UI_INFO_MESSAGE")
+  e:SetScript("OnEvent", function(_, ev, a, b)
+    if GetTime() > win then return end
+    local msg = type(b) == "string" and b or a
+    if locked(msg) or locked(a) then return end
+    doc("belt " .. tostring(kind) .. " " .. (ev == "UI_ERROR_MESSAGE" and "error" or "info") .. ": " .. plain(tostring(msg)) .. " (" .. tostring(a) .. ")")
+  end)
+  for _, k in ipairs({ "Food", "Elixir", "Weapon", "Sleep", "Fire", "Candle", "Chair" }) do
+    local btn = _G["OmashuUse" .. k]
+    if btn then btn:HookScript("PostClick", function()
+      win, kind = GetTime() + 3, k:lower()
+      if k == "Fire" then C_Timer.After(0.6, function() pcall(whyItem, 279981) end) end
+    end) end
+  end
+end
+
 -- ---------- /omachat ramp: a 15 s colour test for a thinner strip (2026-11-11) ----------
 -- Three 1-pixel rows at the bottom-left edge, each 256 pixels long: row 1 red 0..255, row 2 green, row 3 blue, one
 -- level per pixel. A screen capture then shows whether every level arrives exactly (needed for 8 bits per channel).
 local ramp
 SLASH_OMACHAT1 = "/omachat"
 SlashCmdList.OMACHAT = function(m)
-  if (m or ""):lower() == "bugtest" then return bugTest() end
+  local a = (m or ""):lower()
+  if a == "bugtest" then return bugTest() end
+  if a == "sound" then return pcall(soundReport) end
+  if a == "sound fix" then return pcall(soundFix) end
+  if a == "auras" then return pcall(auraReport) end
+  if a:match("^why %d+$") then return pcall(whyItem, tonumber(a:match("%d+"))) end
   if (m or ""):lower() ~= "ramp" then print("|cffb48cffOmaChat:|r /omachat ramp  shows a 15 s colour test at the bottom-left"); return end
   if not ramp then
     ramp = CreateFrame("Frame", nil, UIParent); ramp:SetFrameStrata("TOOLTIP"); ramp:SetFrameLevel(10001)
@@ -610,3 +1017,4 @@ pcall(cp.RegisterEvent, cp, "EDIT_MODE_LAYOUTS_UPDATED")
 cp:SetScript("OnEvent", function()   -- twice: the second pass settles anything the first moved
   C_Timer.After(0.5, function() pcall(placeChat) end); C_Timer.After(1.5, function() pcall(placeChat) end)
 end)
+

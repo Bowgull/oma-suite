@@ -18,13 +18,15 @@ GetTrainerServiceCost = function() return 1800 end; GetTrainerServiceInfo = func
 TaxiNodeCost = function() return 730 end; TaxiNodeName = function() return "Thunder Bluff" end
 GetSendMailMoney = function() return 20000 end; GetSendMailPrice = function() return 30 end
 local mail = {}
+AUCTION_EXPIRED_MAIL_SUBJECT, AUCTION_REMOVED_MAIL_SUBJECT = "Auction expired: %s", "Auction cancelled: %s"
+GetInboxItem = function(i) local m = mail[i]; if m.goods then return "Thick Leather", m.goods, 1, m.n end end
 GetInboxHeaderInfo = function(i) local m = mail[i]; return nil, nil, m.from, m.subject, m.money, m.cod or 0, 1, nil, nil, nil, nil, m.reply end
 GetInboxInvoiceInfo = function(i) local m = mail[i]; if m.item then return "seller", m.item, "x", 1, 1, 45, 80, nil, nil, nil, 5 end end
 GetTargetTradeMoney, GetPlayerTradeMoney = function() return 500 end, function() return 0 end
 C_Item = { GetItemInfo = function(id) return "Item " .. id, nil, nil, nil, nil, nil, nil, nil, nil, nil, 25 end,
   GetItemInfoInstant = function() return 1, 2, 3, 4, 5, 7 end, GetItemID = function() return 3369 end }
 C_Container = { UseContainerItem = nop, GetContainerItemInfo = function() return { itemID = 4234, stackCount = 4 } end }
-C_AuctionHouse = { PlaceBid = nop, ConfirmCommoditiesPurchase = nop, PostItem = nop, PostCommodity = nop, CancelAuction = nop,
+C_AuctionHouse = { PlaceBid = nop, ConfirmCommoditiesPurchase = nop, PostItem = nop, PostCommodity = nop, ConfirmPostCommodity = nop, CancelAuction = nop,
   GetAuctionInfoByID = function() return { itemKey = { itemID = 7909 }, quantity = 1 } end }
 C_QuestLog = { GetTitleForQuestID = function() return "Centaur Bounty" end }
 assert(loadfile("OmaGold.lua"))()
@@ -89,4 +91,27 @@ test("every line adds up to the gold after it", function()
   local bal = 100000; for _, l in ipairs(OmaGoldDB.log) do local d, a = l:match("^%d+|(-?%d+)|(%d+)"); bal = bal + d; assert(bal == tonumber(a), l) end end)
 test("a name cannot break a line", function() ev("TRADE_SHOW"); mail = { { money = 5, subject = "a|b\nc" } }; TakeInboxMoney(1); pay(5); wait(1); is("5|100005|refund|a b c") end)
 test("a second loading screen does not start again", function() ev("PLAYER_ENTERING_WORLD"); assert(#OmaGoldDB.log == 1) end)
+test("a real logout wipes the purse first: that is not a loss", function()
+  pay(50); wait(1); local had = gold; gold = 0; ev("PLAYER_MONEY"); wait(1); ev("PLAYER_LOGOUT"); is("0|" .. had .. "|stop")
+  for _, l in ipairs(OmaGoldDB.log) do assert(not l:match("^%d+|%-"), l) end
+  ev("PLAYER_ENTERING_WORLD"); is("0|" .. had .. "|start"); gold = had; pay(7); wait(1); is("7|" .. (had + 7) .. "|other") end)
+test("each line goes to the phone as it happens, looting as one line that grows", function()
+  local said = {}; OmaChatGold = function(l, again) said[#said + 1] = (again and "+" or "") .. l:gsub("^%d+|", "") end
+  ev("CHAT_MSG_MONEY"); pay(100); wait(1); ev("CHAT_MSG_MONEY"); pay(50); wait(1); RepairAllItems(); pay(-9); wait(1); OmaChatGold = nil
+  assert(table.concat(said, " ") == "100|100100|loot +150|100150|loot -9|100141|repair", table.concat(said, " ")) end)
+test("without OmaChat nothing breaks", function() pay(5); wait(1); is("5|100005|other") end)
+test("posted only counts once the game says the auction is there", function()
+  ev("AUCTION_HOUSE_SHOW"); C_AuctionHouse.PostCommodity({}, 2, 20, 598); pay(-60); wait(1); is("-60|99940|ahfee|Item 3369|3369|20|7")
+  ev("AUCTION_HOUSE_AUCTION_CREATED", 5); is("0|99940|posted|Item 3369|3369|20|7|598")
+  ev("AUCTION_HOUSE_AUCTION_CREATED", 6); assert(#OmaGoldDB.log == 3)
+  C_AuctionHouse.PostCommodity({}, 2, 5, 700); wait(30); ev("AUCTION_HOUSE_AUCTION_CREATED", 7); assert(#OmaGoldDB.log == 3) end)
+test("a post that asks first is written once", function()
+  C_AuctionHouse.PostCommodity({}, 2, 20, 9000); C_AuctionHouse.ConfirmPostCommodity({}, 2, 20, 9000); ev("AUCTION_HOUSE_AUCTION_CREATED", 5)
+  assert(#OmaGoldDB.log == 2); is("0|100000|posted|Item 3369|3369|20|7|9000") end)
+test("goods back from the auction house, unsold or taken down", function()
+  mail = { { subject = "Auction expired: Thick Leather (20)", goods = 4304, n = 20 }, { subject = "Auction cancelled: Thick Leather", goods = 4304, n = 4 }, { subject = "Hello", goods = 4304, n = 1 } }
+  TakeInboxItem(1); assert(#OmaGoldDB.log == 1); ev("MAIL_SUCCESS"); is("0|100000|expired|Item 4304|4304|20|7")
+  AutoLootMailItem(2); ev("MAIL_SUCCESS"); is("0|100000|expired|Item 4304|4304|4|7|cancelled")
+  TakeInboxItem(3); ev("MAIL_SUCCESS"); assert(#OmaGoldDB.log == 3)
+  TakeInboxItem(1); ev("MAIL_FAILED"); ev("MAIL_SUCCESS"); assert(#OmaGoldDB.log == 3) end)
 print(n .. " passed")

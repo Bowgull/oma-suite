@@ -109,6 +109,14 @@ end
 tests['JSON escapes quotes and control characters'] = function()
   world(); eq(OmaBook.enc({ a = 'x"y\n' }), '{"a":"x\\"y\\n"}')
 end
+tests['a real logout wipes the answers first: the last good read stays'] = function()
+  world(); OmaBook.save(); local good = OmaBookDB.json
+  _G.GetMoney = function() return 0 end; _G.UnitXP = _G.GetMoney; _G.UnitXPMax = _G.GetMoney; _G.C_Traits = nil
+  _G.C_Container.GetContainerNumSlots = function() return 0 end; W.events(nil, 'PLAYER_LOGOUT')
+  eq(OmaBookDB.json, good, 'kept'); local saved = OmaBookDB
+  world(); _G.OmaBookDB = saved; _G.GetMoney = function() return 0 end; _G.UnitXPMax = _G.GetMoney; _G.C_Traits = nil
+  _G.C_Container.GetContainerNumSlots = function() return 0 end; OmaBook.save(); eq(OmaBookDB.json, good, 'kept over a session with no good read')
+end
 local pass, fail = 0, 0
 local names = {}; for n in pairs(tests) do names[#names + 1] = n end; table.sort(names)
 for _, n in ipairs(names) do local good, err = pcall(tests[n]); if good then pass = pass + 1; io.write('ok   ' .. n .. '\n') else fail = fail + 1; io.write('FAIL ' .. n .. '\n     ' .. tostring(err) .. '\n') end end

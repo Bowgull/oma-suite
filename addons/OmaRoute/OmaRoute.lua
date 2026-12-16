@@ -13,6 +13,7 @@
 --   /omroute on|off   start or stop the route for this character (off by default)
 --   /omroute next     skip the current dungeon
 --   /omroute back     go back one
+--   /omq go <place>, <place>   take me round these, quickest first (the phone's list); /omq stop ends it
 --   /omroute hearth on|off   keep the Hearthstone where it is (on by default): a "Set your home to" goal on
 --                     Polestar's open step is ticked done, once, with a chat line. Nothing is bound.
 -- Uses only Polestar's public tables: Polestar.Dungeons (List, PickUp, HandIn, HandinPlan) and Polestar.Engine
@@ -317,7 +318,117 @@ local function dropQuest(id)
   end
   say(('dropped %s.'):format(name))
 end
+-- "Take me round" from the phone (sheet omashu/remote/103, 2026-12-13): /omq go auction house undercity, paladin trainer undercity
+-- Each stop is looked up once with Polestar's own search (Polestar.GoTo.Search: the best name, then the quickest to
+-- reach), the stops are put in order of travel time, and Polestar's own trips (GoTo.Go) walk them one by one. Polestar
+-- gives the arrow back to the guide at each arrival; the next trip starts when he is done there: the window he came for
+-- closes, or he walks off. After the last one the arrow is simply left on the guide. /omq stop ends it at once.
+-- OmaTrip is what the phone shows: "<stop>/<stops> w or h <stop's words>><the next one's>" (w walking, h there), "0/0" none.
+local R                                    -- { stops = { { q, r } }, i, st = 'walk' | 'at', target, stepAt, tries }
+local LEAVE = 45                           -- yards from where he arrived
+local CLOSES = { AUCTION_HOUSE_CLOSED = 'auction', TRAINER_CLOSED = 'trainer', MERCHANT_CLOSED = 'vendor', MAIL_CLOSED = 'mailbox', BANKFRAME_CLOSED = 'bank' }
+_G.OmaTrip = '0/0'
+local function tell()
+  local s, n = R and R.stops[R.i], R and R.stops[R.i + 1]
+  _G.OmaTrip = s and ('%d/%d %s %s>%s'):format(R.i, #R.stops, R.st == 'at' and 'h' or 'w', s.q, n and n.q or '') or '0/0'
+  if _G.OmaChatTrip then pcall(_G.OmaChatTrip) end
+end
+local function nav() local p = PS(); return p and p.Nav end
+local function ours() local n = nav(); local t = n and n.Trip and n.Trip(); return t and R and t.target == R.target end
+local function endRound(back)
+  local mine = R and R.st == 'walk' and ours()
+  R = nil
+  if back and mine then pcall(nav().EndTrip) end
+  tell()
+end
+local function walk()
+  local s = R.stops[R.i]
+  R.st, R.going = 'walk', true
+  local ok, went = pcall(PS().GoTo.Go, s.r)
+  R.going = nil
+  local t = ok and went and nav().Trip and nav().Trip()
+  if not t then say('Polestar couldn\'t point at ' .. s.q .. '.'); endRound(); return end
+  R.target = t.target
+  tell()
+end
+local function nextStop()
+  R.i, R.tries = R.i + 1, 0
+  if R.stops[R.i] then walk() else say('that was the last stop: back to your guide.'); endRound() end
+end
+local function where() local c = PS() and PS().Compat; if c and c.GetPlayerWorldPosition then return c.GetPlayerWorldPosition() end end
+local function watch()                     -- only while he is at a stop: one look every 2 s
+  local me = R
+  C_Timer.After(2, function()
+    if R ~= me or R.st ~= 'at' then return end
+    local c, x, y = where()
+    if c and R.c and (c ~= R.c or (x - R.x) ^ 2 + (y - R.y) ^ 2 > LEAVE * LEAVE) then nextStop() else watch() end
+  end)
+end
+local function lost()                      -- the trip is gone without an arrival: a guide step took the arrow (go again), or he chose another way (stop)
+  local me, i = R, R and R.i
+  if not R or R.st ~= 'walk' or R.going then return end
+  C_Timer.After(0.6, function()
+    if R ~= me or R.i ~= i or R.st ~= 'walk' or ours() then return end
+    local other = nav().Trip and nav().Trip()
+    if not other and R.stepAt and GetTime() - R.stepAt < 3 and R.tries < 20 then R.tries = R.tries + 1; walk() else endRound() end
+  end)
+end
+local hooked
+local function hookTrips()
+  local p = PS()
+  if hooked or not (p and p.On) then return end
+  hooked = true
+  p.On('NAV_ARRIVED', function(t)
+    if not (R and R.st == 'walk' and t == R.target) then return end
+    R.st = 'at'; R.c, R.x, R.y = where()
+    tell(); watch()
+  end)
+  p.On('NAV_TRIP', function(t) if not t or R and t.target ~= R.target then lost() end end)
+  local function step() if R then R.stepAt = GetTime(); lost() end end
+  p.On('STEP_CHANGED', step); p.On('GUIDE_CHANGED', step)
+end
+local tf = CreateFrame('Frame')
+for e in pairs(CLOSES) do pcall(tf.RegisterEvent, tf, e) end
+tf:SetScript('OnEvent', function(_, e)
+  local w = CLOSES[e]
+  if w and R and R.st == 'at' and R.stops[R.i].q:find(w, 1, true) then nextStop() end
+end)
+local function goRound(list)
+  local p = PS()
+  if not (p and p.GoTo and p.GoTo.Search and p.GoTo.Go and p.Nav and p.Nav.Trip) then say('Polestar isn\'t ready.'); return end
+  if InCombatLockdown() then say(OMQ_WHY.combat); return end
+  hookTrips(); endRound(true)
+  local words = {}
+  for q in list:lower():gmatch('[^,]+') do q = q:match('^%s*(.-)%s*$'); if q ~= '' and #words < 8 then words[#words + 1] = q end end
+  local me, k = { stops = {}, i = 1, st = 'look', tries = 0 }, 0
+  R = me
+  local function look()                    -- one search at a time, a moment apart, so nothing hitches
+    if R ~= me then return end
+    k = k + 1
+    local q = words[k]
+    if q then
+      local ok, found, why = pcall(p.GoTo.Search, q, { limit = 8 })
+      local best
+      for _, r in ipairs(ok and found or {}) do if not best or (r.matchTier or 0) > (best.matchTier or 0) then best = r end end
+      if best then me.stops[#me.stops + 1] = { q = q, r = best, n = k } else say(OMQ_WHY[ok and why or ''] or ('Polestar doesn\'t know where "' .. q .. '" is.')) end
+      C_Timer.After(0.15, look)
+    elseif #me.stops == 0 then endRound()
+    else
+      table.sort(me.stops, function(a, b)
+        local x, y = a.r.seconds or 1e9, b.r.seconds or 1e9
+        if x ~= y then return x < y end
+        return a.n < b.n
+      end)
+      walk()
+    end
+  end
+  look()
+end
+
 SlashCmdList.OMQ = function(msg)
+  local round = (msg or ''):match('^%s*go%s+(.+)$')
+  if round then goRound(round); return end
+  if (msg or ''):match('^%s*stop%s*$') then endRound(true); return end
   local drop = tonumber((msg or ''):match('^%s*drop%s+(%d+)%s*$'))
   if drop then dropQuest(drop); return end
   local id = tonumber((msg or ''):match('^%s*(%d+)%s*$'))

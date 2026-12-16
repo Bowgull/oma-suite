@@ -39,6 +39,9 @@ local me = { level = 31, xp = 6200, money = 310500, rest = false, zone = "Desola
 UnitName = function() return "Bunji" end; UnitClass = function() return "Paladin", "PALADIN" end; UnitLevel = function() return me.level end
 UnitXP = function() return me.xp end; UnitXPMax = function() return 10000 end; GetMoney = function() return me.money end
 IsResting = function() return me.rest end; GetRealZoneText = function() return me.zone end; GetSubZoneText = function() return me.sub end
+local hand = { id = 6953, sub = 8, dps = 25.588 }
+GetInventoryItemID = function(_, slot) return slot == 16 and hand and hand.id or nil end; GetInventoryItemLink = function(_, slot) return slot == 16 and hand and "link" or nil end
+C_Item = { GetItemStats = function() return { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = hand.dps } end, GetItemInfoInstant = function(id) return id, "Weapon", "", "", 1, 2, hand.sub end }
 local bags = {}
 C_Container = { GetContainerNumSlots = function(b) return b == 0 and 16 or 18 end, GetContainerItemInfo = function(b, s) return bags[b * 100 + s] end }
 GetProfessions = function() return 1, 2, nil, 4 end
@@ -89,12 +92,33 @@ assert(has(a, "{omashu-skills} 1 1/1 Fishing=20;Herbalism=174;Skinning=199")); a
 local slots, lists = 0, 0
 for _, l in ipairs(a) do local i, n, rest = l:match("^{omashu%-bags} 1 (%d+)/(%d+) (.+)$"); if i then lists = tonumber(n); for _ in rest:gmatch("[^,]+") do slots = slots + 1 end end; assert(#l <= 160, "short lines: " .. #l) end
 assert(slots == 80, "every slot of five full bags, got " .. slots)
+assert(has(a, "{omashu-weapon} PALADIN|6953|8|25.59"), "what he holds")
 run(20); assert(#take() == 0, "nothing changed, nothing sent")
+hand = { id = 9999, sub = 5, dps = 30 }; fire("PLAYER_EQUIPMENT_CHANGED"); run(5); a = take(); assert(#a == 1 and has(a, "{omashu-weapon} PALADIN|9999|5|30.00"), "a swap, at once")
+fire("PLAYER_EQUIPMENT_CHANGED"); run(5); assert(#take() == 0, "a ring changed: nothing sent")
+hand = nil; fire("PLAYER_EQUIPMENT_CHANGED"); run(5); assert(has(take(), "{omashu-weapon} PALADIN|0|-1|0.00"), "empty hand")
 me.money = 320000; fire("PLAYER_MONEY"); run(5); a = take(); assert(#a == 1 and a[1]:find("|320000|", 1, true), "gold only")
 bags[1] = nil; fire("BAG_UPDATE_DELAYED"); run(20); a = take(); assert(has(a, "{omashu-bags} 2 1/")); assert(not has(a, "0.1.100001.20"))
 bags = {}; fire("BAG_UPDATE_DELAYED"); run(6); assert(has(take(), "{omashu-bags} 3 0/0"), "empty bags")
 me.rest, me.zone, me.sub = true, "Orgrimmar", "Valley of Strength"; fire("ZONE_CHANGED_NEW_AREA"); run(5); assert(has(take(), "|1|1|Orgrimmar|Valley of Strength"))
 me.level, me.points = 32, 2; fire("PLAYER_LEVEL_UP"); run(8); assert(has(take(), "|PALADIN|32|")); run(200); assert(has(take(), "{omashu-me} Bunji"), "all of it again every 3 minutes")
+
+-- the round his list takes him on: at once when it changes, quiet before there ever was one
+take(); OmaTrip = "0/0"; OmaChatTrip(); run(3); assert(not has(take(), "omashu-trip"), "no round yet, nothing said")
+OmaTrip = "1/2 w auction house undercity>paladin trainer undercity"; OmaChatTrip(); run(3); assert(has(take(), "{omashu-trip} 1/2 w auction house undercity>paladin trainer undercity"))
+OmaTrip = "0/0"; OmaChatTrip(); run(3); assert(has(take(), "{omashu-trip} 0/0"))
+
+-- the gold line: each change at once; a stretch of looting still waiting is replaced by its newer self
+take(); for i = 1, 3 do OmaChatGold("1797100000|" .. i * 10 .. "|500|loot", i > 1) end; OmaChatGold("1797100009|-5|495|repair"); run(4); a = take()
+assert(#a == 2 and has(a, "{omashu-gold} PALADIN 1797100000|30|500|loot") and has(a, "{omashu-gold} PALADIN 1797100009|-5|495|repair"), "gold lines: " .. #a)
+
+-- what one costs, as Improved Forever just wrote it down: the belt's and the Gold page's items only, newest price, in short lines, after the rest
+ImprovedForever = { Auction = { Record = function() end } }; hooksecurefunc = function(t, k, fn) local old = t[k]; t[k] = function(...) old(...); fn(...) end end; time = function() return 1797240000 end
+fire("PLAYER_ENTERING_WORLD"); run(30); take(); local A = ImprovedForever.Auction
+A.Record(1710, 397, 420, 50); A.Record(1710, 390, 420, 50); A.Record(117, 12, 14, 900); A.Record(2589, 12, 14, 900); A.Record(929, 99, 101, 40); run(4); a = take()
+assert(#a == 1 and has(a, "{omashu-prices} 29954000 ") and has(a, "1710.390") and has(a, "929.99") and has(a, "2589.12") and not has(a, "117.12"), "prices: " .. tostring(a[1]))
+for i = 1, 300000 do A.Record(i, i, i, 1) end; run(60); a = take(); local got = 0
+for _, l in ipairs(a) do assert(#l <= 170); if l:find("omashu-prices", 1, true) then for _ in l:gmatch("%d+%.%d+") do got = got + 1 end end end; assert(got == 235, "a whole scan: " .. got); run(5); assert(not has(take(), "omashu-prices"), "once each")
 
 -- the auction house: aux in front, the phone's switch presses aux's own buttons
 AuctionHouseFrame, aux_frame = frame(), frame(); AuctionHouseFrame.alpha, AuctionHouseFrame.SearchBar = 0, false; aux_frame.kids, AuctionHouseFrame.kids = { frame() }, { frame() }

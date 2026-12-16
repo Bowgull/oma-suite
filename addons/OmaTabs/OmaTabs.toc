@@ -1,0 +1,6 @@
+## Interface: 16001, 16002, 16003, 16100, 16101, 16200
+## Title: OmaTabs
+## Notes: The auction house tab row Cheap Upgrades expects, without the rest of Auctionator.
+## Version: 1
+
+OmaTabs.lua
